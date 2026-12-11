@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<title>Sesli Oda</title>
+<style>
+:root{--bg:#0f1115;--panel:#181b22;--panel2:#20242d;--line:#2a2f3a;--text:#e8eaf0;--muted:#9097a6;--accent:#5b8cff;--green:#2ecc71;--red:#ef5350;--yellow:#f5b942}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:16px}
+.hidden{display:none!important}
+#app{max-width:560px;margin:0 auto;min-height:100vh;padding:16px 16px calc(24px + env(safe-area-inset-bottom))}
+h1{font-size:28px;margin:28px 0 4px}
+h2{font-size:20px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+h3{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:22px 0 8px}
+.sub{color:var(--muted);margin:0 0 20px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+input,select{width:100%;padding:13px 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font-size:16px;outline:none}
+input:focus,select:focus{border-color:var(--accent)}
+label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
+button{font:inherit;border:0;border-radius:10px;padding:12px 16px;background:var(--accent);color:#fff;font-weight:600;cursor:pointer;white-space:nowrap}
+button:active{transform:scale(.98)}
+button:disabled{opacity:.5}
+button.ghost{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
+button.danger{background:var(--red)}
+button.ok{background:var(--green)}
+button.warn{background:var(--yellow);color:#15171c}
+button.small{padding:8px 12px;font-size:14px}
+.full{width:100%;margin-top:16px}
+.row{display:flex;gap:8px;align-items:center}
+.row>input,.row>select{flex:1;min-width:0}
+.tabs{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:4px;margin:14px 0}
+.tabs button{flex:1;background:transparent;color:var(--muted);padding:10px}
+.tabs button.active{background:var(--panel2);color:var(--text)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.list{display:flex;flex-direction:column;gap:8px}
+.item{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+.item .grow{flex:1;min-width:0}
+.name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta{font-size:13px;color:var(--muted)}
+.avatar{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff;flex:none}
+.empty{color:var(--muted);font-size:14px;padding:8px 2px}
+.badge{display:inline-block;min-width:18px;padding:1px 6px;border-radius:9px;background:var(--red);color:#fff;font-size:12px;margin-left:6px}
+.clickable{cursor:pointer}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:12px}
+.tile{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:14px 6px;text-align:center}
+.tile .avatar{width:60px;height:60px;font-size:24px;margin:0 auto 8px;box-shadow:0 0 0 3px transparent;transition:box-shadow .12s}
+.tile.speaking .avatar{box-shadow:0 0 0 3px var(--green)}
+.tname{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tstate{font-size:12px;color:var(--muted);margin-top:2px}
+.controls{display:flex;gap:10px;margin-top:16px}
+.controls button{flex:1}
+.err{color:var(--red);font-size:14px;margin-top:10px;min-height:1em}
+.back{background:none;color:var(--accent);padding:8px 0;margin-bottom:6px}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#2b303b;color:var(--text);padding:12px 16px;border-radius:10px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw;text-align:center;z-index:9}
+#toast.show{opacity:1}
+#loading{text-align:center;margin-top:40vh}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="loading" class="empty">Yükleniyor…</div>
+
+  <!-- GİRİŞ / KAYIT -->
+  <section id="authView" class="hidden">
+    <h1>🎧 Sesli Oda</h1>
+    <p class="sub">Arkadaşlarınla oda kur, sesli konuş.</p>
+    <div class="tabs"><button id="tabLogin" class="active">Giriş yap</button><button id="tabRegister">Kayıt ol</button></div>
+    <form id="loginForm" class="card">
+      <label>E-posta</label><input id="loginEmail" type="email" autocomplete="email" required>
+      <label>Şifre</label><input id="loginPass" type="password" autocomplete="current-password" required>
+      <div class="err" id="loginErr"></div>
+      <button class="full" type="submit">Giriş yap</button>
+    </form>
+    <form id="registerForm" class="card hidden">
+      <label>Kullanıcı adı</label><input id="regName" autocomplete="username" required maxlength="20" placeholder="örn. ahmet_42">
+      <label>E-posta</label><input id="regEmail" type="email" autocomplete="email" required>
+      <label>Şifre (en az 6 karakter)</label><input id="regPass" type="password" autocomplete="new-password" required minlength="6">
+      <div class="err" id="regErr"></div>
+      <button class="full" type="submit">Kayıt ol</button>
+    </form>
+  </section>
+
+  <!-- ANA EKRAN -->
+  <section id="mainView" class="hidden">
+    <div class="top">
+      <div class="row"><div class="avatar" id="meAvatar"></div><div><div class="name" id="meName"></div><div class="meta">Çevrimiçi</div></div></div>
+      <button class="ghost small" id="logoutBtn">Çıkış</button>
+    </div>
+    <div class="tabs"><button id="tabRooms" class="active">Odalar</button><button id="tabFriends">Arkadaşlar<span id="reqBadge" class="badge hidden"></span></button></div>
+
+    <div id="roomsPane">
+      <form id="createRoomForm" class="row"><input id="roomName" placeholder="Yeni oda adı" maxlength="40" required><button type="submit">Oluştur</button></form>
+      <h3>Odalarım</h3>
+      <div id="roomList" class="list"></div>
+    </div>
+
+    <div id="friendsPane" class="hidden">
+      <form id="addFriendForm" class="row"><input id="friendName" placeholder="Kullanıcı adı ile ekle" required autocapitalize="off"><button type="submit">Ekle</button></form>
+      <div id="incomingWrap" class="hidden"><h3>Gelen istekler</h3><div id="incomingList" class="list"></div></div>
+      <div id="outgoingWrap" class="hidden"><h3>Gönderilen istekler</h3><div id="outgoingList" class="list"></div></div>
+      <h3>Arkadaşlarım</h3>
+      <div id="friendList" class="list"></div>
+    </div>
+  </section>
+
+  <!-- ODA -->
+  <section id="roomView" class="hidden">
+    <button class="back" id="backBtn">‹ Odalar</button>
+    <div class="top"><h2 id="roomTitle"></h2><button class="ghost small" id="roomMenuBtn"></button></div>
+    <div class="card" style="margin-top:14px">
+      <div id="voiceIdle">
+        <div class="meta" id="liveInfo" style="margin-bottom:4px">Şu an seste kimse yok.</div>
+        <button class="ok full" id="joinVoiceBtn">🎙️ Sese katıl</button>
+      </div>
+      <div id="voiceActive" class="hidden">
+        <div class="tiles" id="tiles"></div>
+        <div class="controls"><button class="ghost" id="muteBtn">🎙️ Mikrofon açık</button><button class="danger" id="leaveVoiceBtn">Ayrıl</button></div>
+      </div>
+    </div>
+    <h3>Arkadaş davet et</h3>
+    <div class="row"><select id="inviteSelect"></select><button id="inviteBtn">Davet</button></div>
+    <h3>Üyeler</h3>
+    <div id="memberList" class="list"></div>
+  </section>
+</div>
+<div id="toast"></div>
+<div id="audios" style="display:none"></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, collection, query, where, onSnapshot, arrayUnion, arrayRemove, serverTimestamp, getDocs, deleteField } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAeCF4B3G5_IHI57REGq8OOQZE5mX95e7c",
+  authDomain: "rsswiew.firebaseapp.com",
+  projectId: "rsswiew",
+  storageBucket: "rsswiew.firebasestorage.app",
+  messagingSenderId: "576103729020",
+  appId: "1:576103729020:web:907d10b50232fae033c6f9"
+};
+
+const fbApp = initializeApp(firebaseConfig);
+const auth = getAuth(fbApp);
+const db = getFirestore(fbApp);
+
+/* ---------- yardımcılar ---------- */
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COLORS = ['#5b8cff','#e5735b','#2ecc71','#b06cf0','#e0a32e','#1fb5c9','#ec5f9a','#7f8c9d'];
+const color = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
+const avatar = name => `<div class="avatar" style="background:${color(name)}">${esc((name || '?')[0].toLocaleUpperCase('tr'))}</div>`;
+let toastTimer;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3000); }
+function show(view) { $('loading').classList.add('hidden'); for (const v of ['authView','mainView','roomView']) $(v).classList.toggle('hidden', v !== view); }
+function itemHtml(name, meta, actions = '') {
+  return `<div class="item">${avatar(name)}<div class="grow"><div class="name">${esc(name)}</div><div class="meta">${esc(meta)}</div></div><div class="row">${actions}</div></div>`;
+}
+
+const ERR = {
+  'auth/invalid-email': 'E-posta adresi geçersiz.',
+  'auth/email-already-in-use': 'Bu e-posta zaten kayıtlı.',
+  'auth/weak-password': 'Şifre en az 6 karakter olmalı.',
+  'auth/invalid-credential': 'E-posta veya şifre hatalı.',
+  'auth/wrong-password': 'E-posta veya şifre hatalı.',
+  'auth/user-not-found': 'E-posta veya şifre hatalı.',
+  'auth/too-many-requests': 'Çok fazla deneme yapıldı, biraz bekle.',
+  'auth/network-request-failed': 'İnternet bağlantını kontrol et.',
+  'auth/operation-not-allowed': "Firebase'de E-posta/Şifre girişi açık değil.",
+  'auth/unauthorized-domain': "Bu site adresi Firebase'de yetkili alan adı olarak eklenmemiş.",
+  'permission-denied': 'Yetki hatası: Firestore kurallarını kontrol et.'
+};
+const errMsg = e => ERR[e?.code] || e?.message || 'Bir hata oluştu.';
+
+/* ---------- durum ---------- */
+let me = null;
+let registering = false;
+let subs = [];
+let roomSubs = [];
+let friendships = [];
+let rooms = [];
+let currentRoom = null;
+let rawParticipants = [];
+let participants = [];
+let voice = null;
+
+/* ---------- giriş / kayıt ---------- */
+function authTab(login) {
+  $('tabLogin').classList.toggle('active', login);
+  $('tabRegister').classList.toggle('active', !login);
+  $('loginForm').classList.toggle('hidden', !login);
+  $('registerForm').classList.toggle('hidden', login);
+}
+$('tabLogin').onclick = () => authTab(true);
+$('tabRegister').onclick = () => authTab(false);
+
+$('loginForm').onsubmit = async e => {
+  e.preventDefault();
+  const btn = e.target.querySelector('button');
+  $('loginErr').textContent = '';
+  btn.disabled = true;
+  try { await signInWithEmailAndPassword(auth, $('loginEmail').value.trim(), $('loginPass').value); }
+  catch (err) { $('loginErr').textContent = errMsg(err); }
+  finally { btn.disabled = false; }
+};
+
+$('registerForm').onsubmit = async e => {
+  e.preventDefault();
+  const btn = e.target.querySelector('button');
+  const errEl = $('regErr');
+  errEl.textContent = '';
+  const username = $('regName').value.trim();
+  if (!/^[a-zA-Z0-9_.]{3,20}$/.test(username)) {
+    errEl.textContent = 'Kullanıcı adı 3-20 karakter olmalı; sadece İngilizce harf, rakam, _ ve . kullan.';
+    return;
+  }
+  const lower = username.toLowerCase();
+  btn.disabled = true;
+  registering = true;
+  try {
+    if ((await getDoc(doc(db, 'usernames', lower))).exists()) throw { message: 'Bu kullanıcı adı alınmış.' };
+    const cred = await createUserWithEmailAndPassword(auth, $('regEmail').value.trim(), $('regPass').value);
+    await setDoc(doc(db, 'usernames', lower), { uid: cred.user.uid });
+    await setDoc(doc(db, 'users', cred.user.uid), { username, usernameLower: lower, createdAt: serverTimestamp() });
+    registering = false;
+    enterApp(cred.user.uid, username);
+  } catch (err) {
+    registering = false;
+    errEl.textContent = errMsg(err);
+  } finally { btn.disabled = false; }
+};
+
+onAuthStateChanged(auth, async user => {
+  if (registering) return;
+  if (!user) { await cleanupAll(); show('authView'); return; }
+  try {
+    const snap = await getDoc(doc(db, 'users', user.uid));
+    let username;
+    if (snap.exists()) username = snap.data().username;
+    else {
+      username = (user.email.split('@')[0].replace(/[^a-zA-Z0-9_.]/g, '').slice(0, 14) || 'kullanici') + Math.floor(Math.random() * 1000);
+      await setDoc(doc(db, 'usernames', username.toLowerCase()), { uid: user.uid });
+      await setDoc(doc(db, 'users', user.uid), { username, usernameLower: username.toLowerCase(), createdAt: serverTimestamp() });
+    }
+    enterApp(user.uid, username);
+  } catch (err) { toast(errMsg(err)); show('authView'); }
+});
+
+function enterApp(uid, username) {
+  if (me && me.uid === uid) return;
+  me = { uid, username };
+  $('meName').textContent = username;
+  $('meAvatar').style.background = color(username);
+  $('meAvatar').textContent = username[0].toLocaleUpperCase('tr');
+  subs.push(onSnapshot(query(collection(db, 'friendships'), where('members', 'array-contains', uid)), s => {
+    friendships = s.docs.map(d => ({ id: d.id, ...d.data() }));
+    renderFriends();
+    if (currentRoom) renderInvite();
+  }, err => toast(errMsg(err))));
+  subs.push(onSnapshot(query(collection(db, 'rooms'), where('members', 'array-contains', uid)), s => {
+    rooms = s.docs.map(d => ({ id: d.id, ...d.data() }));
+    renderRooms();
+  }, err => toast(errMsg(err))));
+  show('mainView');
+}
+
+async function cleanupAll() {
+  await leaveVoice();
+  closeRoom();
+  subs.forEach(u => u()); subs = [];
+  friendships = []; rooms = []; me = null;
+}
+
+$('logoutBtn').onclick = async () => { await leaveVoice(); closeRoom(); signOut(auth); };
+
+/* ---------- ana ekran sekmeleri ---------- */
+function mainTab(roomsTab) {
+  $('tabRooms').classList.toggle('active', roomsTab);
+  $('tabFriends').classList.toggle('active', !roomsTab);
+  $('roomsPane').classList.toggle('hidden', !roomsTab);
+  $('friendsPane').classList.toggle('hidden', roomsTab);
+}
+$('tabRooms').onclick = () => mainTab(true);
+$('tabFriends').onclick = () => mainTab(false);
+
+/* ---------- odalar ---------- */
+function renderRooms() {
+  const el = $('roomList');
+  if (!rooms.length) { el.innerHTML = '<div class="empty">Henüz odan yok. Yukarıdan bir oda oluştur.</div>'; return; }
+  rooms.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+  el.innerHTML = rooms.map(r => `<div class="item clickable" data-id="${esc(r.id)}">${avatar(r.name)}<div class="grow"><div class="name">${esc(r.name)}</div><div class="meta">${r.members.length} üye${r.owner === me.uid ? ' · Sahibi sensin' : ''}</div></div><span class="meta">›</span></div>`).join('');
+  el.querySelectorAll('.item').forEach(i => i.onclick = () => openRoom(i.dataset.id));
+}
+
+$('createRoomForm').onsubmit = async e => {
+  e.preventDefault();
+  const name = $('roomName').value.trim();
+  if (!name) return;
+  try {
+    const ref = await addDoc(collection(db, 'rooms'), { name, owner: me.uid, members: [me.uid], memberNames: { [me.uid]: me.username }, createdAt: serverTimestamp() });
+    $('roomName').value = '';
+    openRoom(ref.id);
+  } catch (err) { toast(errMsg(err)); }
+};
+
+/* ---------- arkadaşlar ---------- */
+const otherId = f => f.members.find(m => m !== me.uid);
+const otherName = f => f.names?.[otherId(f)] || '?';
+
+function renderFriends() {
+  const inc = friendships.filter(f => f.status === 'pending' && f.requester !== me.uid);
+  const out = friendships.filter(f => f.status === 'pending' && f.requester === me.uid);
+  const acc = friendships.filter(f => f.status === 'accepted').sort((a, b) => otherName(a).localeCompare(otherName(b), 'tr'));
+  $('reqBadge').textContent = inc.length;
+  $('reqBadge').classList.toggle('hidden', !inc.length);
+  $('incomingWrap').classList.toggle('hidden', !inc.length);
+  $('outgoingWrap').classList.toggle('hidden', !out.length);
+  $('incomingList').innerHTML = inc.map(f => itemHtml(otherName(f), 'Arkadaşlık isteği gönderdi',
+    `<button class="ok small" data-act="accept" data-id="${esc(f.id)}">Kabul</button><button class="ghost small" data-act="remove" data-id="${esc(f.id)}">Reddet</button>`)).join('');
+  $('outgoingList').innerHTML = out.map(f => itemHtml(otherName(f), 'Yanıt bekleniyor',
+    `<button class="ghost small" data-act="remove" data-id="${esc(f.id)}">İptal</button>`)).join('');
+  $('friendList').innerHTML = acc.length
+    ? acc.map(f => itemHtml(otherName(f), 'Arkadaş', `<button class="ghost small" data-act="unfriend" data-id="${esc(f.id)}">Sil</button>`)).join('')
+    : '<div class="empty">Henüz arkadaşın yok. Kullanıcı adıyla arkadaş ekleyebilirsin.</div>';
+}
+
+$('friendsPane').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-act]');
+  if (!b) return;
+  const ref = doc(db, 'friendships', b.dataset.id);
+  try {
+    if (b.dataset.act === 'accept') { await updateDoc(ref, { status: 'accepted' }); toast('Arkadaş eklendi'); }
+    else if (b.dataset.act === 'unfriend') { if (confirm('Arkadaşlıktan çıkarılsın mı?')) await deleteDoc(ref); }
+    else await deleteDoc(ref);
+  } catch (err) { toast(errMsg(err)); }
+});
+
+$('addFriendForm').onsubmit = async e => {
+  e.preventDefault();
+  const name = $('friendName').value.trim().toLowerCase();
+  if (!name) return;
+  try {
+    const u = await getDoc(doc(db, 'usernames', name));
+    if (!u.exists()) return toast('Bu kullanıcı adı bulunamadı.');
+    const uid = u.data().uid;
+    if (uid === me.uid) return toast('Kendini ekleyemezsin 🙂');
+    const id = [me.uid, uid].sort().join('_');
+    const ex = await getDoc(doc(db, 'friendships', id));
+    if (ex.exists()) {
+      const d = ex.data();
+      if (d.status === 'accepted') return toast('Zaten arkadaşsınız.');
+      if (d.requester === me.uid) return toast('İstek zaten gönderildi.');
+      await updateDoc(doc(db, 'friendships', id), { status: 'accepted' });
+      $('friendName').value = '';
+      return toast('Arkadaş eklendi');
+    }
+    const other = await getDoc(doc(db, 'users', uid));
+    await setDoc(doc(db, 'friendships', id), {
+      members: [me.uid, uid], requester: me.uid, status: 'pending',
+      names: { [me.uid]: me.username, [uid]: other.data()?.username || name },
+      createdAt: serverTimestamp()
+    });
+    $('friendName').value = '';
+    toast('Arkadaşlık isteği gönderildi');
+  } catch (err) { toast(errMsg(err)); }
+};
+
+/* ---------- oda ekranı ---------- */
+function openRoom(id) {
+  closeRoom();
+  currentRoom = { id, data: rooms.find(r => r.id === id) || null };
+  show('roomView');
+  if (currentRoom.data) renderRoom();
+  roomSubs.push(onSnapshot(doc(db, 'rooms', id), s => {
+    if (!s.exists() || !s.data().members.includes(me.uid)) {
+      toast('Bu odaya artık erişimin yok.');
+      leaveVoice(); closeRoom(); show('mainView');
+      return;
+    }
+    currentRoom.data = s.data();
+    renderRoom();
+  }, () => {
+    toast('Bu odaya artık erişimin yok.');
+    leaveVoice(); closeRoom(); show('mainView');
+  }));
+  roomSubs.push(onSnapshot(collection(db, 'rooms', id, 'participants'), s => {
+    rawParticipants = s.docs.map(d => ({ uid: d.id, ...d.data() }));
+    updateParticipants();
+  }, () => {}));
+}
+
+function closeRoom() {
+  roomSubs.forEach(u => u()); roomSubs = [];
+  currentRoom = null; rawParticipants = []; partic
