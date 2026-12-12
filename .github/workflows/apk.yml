@@ -34,13 +34,15 @@ jobs:
                 var C = window.Capacitor;
                 var inApp = !!C || /; wv\)/.test(navigator.userAgent || '');
                 if (!inApp) return;
-                function call(method) {
-                  try { if (C && C.Plugins && C.Plugins.ClipRecorder && C.Plugins.ClipRecorder[method]) return C.Plugins.ClipRecorder[method](); } catch (e) {}
-                  try { if (C && C.registerPlugin) { var p = C.registerPlugin('ClipRecorder'); if (p && p[method]) return p[method](); } } catch (e) {}
-                  if (C && C.nativePromise) return C.nativePromise('ClipRecorder', method, {});
+                function call(method, args) {
+                  try { if (C && C.Plugins && C.Plugins.ClipRecorder && C.Plugins.ClipRecorder[method]) return C.Plugins.ClipRecorder[method](args || {}); } catch (e) {}
+                  try { if (C && C.registerPlugin) { var p = C.registerPlugin('ClipRecorder'); if (p && p[method]) return p[method](args || {}); } } catch (e) {}
+                  if (C && C.nativePromise) return C.nativePromise('ClipRecorder', method, args || {});
                   return Promise.reject(new Error('Klip eklentisi bulunamadı'));
                 }
                 var on = false;
+                function secs() { var v = Number(window.vizzClipSeconds) || 30; return v >= 90 ? 90 : v >= 60 ? 60 : 30; }
+                var sentSecs = 0;
                 function mk(tag, css, txt) { var e = document.createElement(tag); e.style.cssText = css; if (txt) e.textContent = txt; return e; }
                 var btnCss = 'padding:10px 12px;border:0;border-radius:10px;background:#6c4cff;color:#fff;font-size:14px';
                 var wrap = mk('div', 'position:fixed;right:12px;bottom:96px;z-index:99999;display:flex;flex-direction:column;align-items:flex-end;gap:8px;font-family:sans-serif');
@@ -55,6 +57,7 @@ jobs:
                 function refresh() {
                   bStart.textContent = on ? '⏹ Kaydı durdur' : '▶ Kaydı başlat';
                   bSave.disabled = !on;
+                  bSave.textContent = '💾 Son ' + secs() + ' sn’yi kaydet';
                   bSave.style.opacity = on ? 1 : 0.4;
                   msg.textContent = on ? 'Kayıt açık. Oyundayken bildirimden de kaydedebilirsin.' : 'Klip kaydı kapalı';
                   fab.style.background = on ? '#d93a3a' : '#6c4cff';
@@ -62,7 +65,7 @@ jobs:
                 bStart.onclick = function () {
                   if (on) { call('stop').then(function () { on = false; refresh(); }).catch(function (e) { msg.textContent = errText(e, 'Durdurulamadı'); }); return; }
                   msg.textContent = 'İzin isteniyor…';
-                  call('start').then(function () { on = true; refresh(); }).catch(function (e) { msg.textContent = errText(e, 'Başlatılamadı'); });
+                  call('start', { seconds: secs() }).then(function () { on = true; sentSecs = secs(); refresh(); }).catch(function (e) { msg.textContent = errText(e, 'Başlatılamadı'); });
                 };
                 bSave.onclick = function () {
                   msg.textContent = 'Kaydediliyor…';
@@ -79,6 +82,7 @@ jobs:
                 }
                 function sync() { wrap.style.display = loggedIn() ? 'flex' : 'none'; if (!loggedIn()) panel.style.display = 'none'; }
                 setInterval(sync, 400);
+                setInterval(function () { var v = secs(); if (on && v !== sentSecs) { sentSecs = v; call('setDuration', { seconds: v }).catch(function () {}); } refresh(); }, 3000);
                 sync();
                 call('status').then(function (r) { on = !!(r && r.running); refresh(); }).catch(function () {});
               } catch (e) {}
@@ -189,6 +193,7 @@ jobs:
               i.setAction(ClipService.ACTION_START);
               i.putExtra("code", result.getResultCode());
               i.putExtra("data", result.getData());
+              i.putExtra("seconds", call.getInt("seconds", 30));
               ContextCompat.startForegroundService(getContext(), i);
               call.resolve();
             }
@@ -214,6 +219,13 @@ jobs:
                   call.reject(msg);
                 }
               });
+            }
+
+            @PluginMethod
+            public void setDuration(PluginCall call) {
+              ClipService s = ClipService.instance;
+              if (s != null) s.setSeconds(call.getInt("seconds", 30));
+              call.resolve();
             }
 
             @PluginMethod
@@ -274,7 +286,7 @@ jobs:
             public static final String ACTION_SAVE = "com.sesli.oda.SAVE";
             public static final String ACTION_STOP = "com.sesli.oda.STOP";
             private static final String CH = "clip";
-            private static final long KEEP_US = 30_000_000L;
+            private static final long MAX_BYTES = 180L * 1024 * 1024;
             private static final long MARGIN_US = 3_000_000L;
 
             public interface Done { void run(boolean ok, String msg); }
@@ -288,6 +300,8 @@ jobs:
             }
 
             private final Object lock = new Object();
+            private volatile long keepUs = 30_000_000L;
+            private long vBytes = 0, aBytes = 0;
             private final ArrayDeque<Frame> vBuf = new ArrayDeque<>();
             private final ArrayDeque<Frame> aBuf = new ArrayDeque<>();
             private MediaFormat vFormat, aFormat;
@@ -325,6 +339,7 @@ jobs:
 
             private void startCapture(Intent intent) {
               try {
+                keepUs = Math.max(30, Math.min(90, intent.getIntExtra("seconds", 30))) * 1_000_000L;
                 NotificationChannel ch = new NotificationChannel(CH, "Klip kaydı", NotificationManager.IMPORTANCE_LOW);
                 getSystemService(NotificationManager.class).createNotificationChannel(ch);
                 int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
@@ -366,32 +381,51 @@ jobs:
               PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), fl);
               return new Notification.Builder(this, CH)
                 .setContentTitle("Vızz: klip kaydı açık")
-                .setContentText("Son 30 saniyeyi kaydetmek için aşağıdaki düğmeye dokun")
+                .setContentText("Son " + (keepUs / 1_000_000L) + " saniyeyi kaydetmek için aşağıdaki düğmeye dokun")
                 .setSmallIcon(android.R.drawable.ic_menu_camera)
                 .setContentIntent(open)
-                .addAction(android.R.drawable.ic_menu_save, "Son 30 sn'yi kaydet", save)
+                .addAction(android.R.drawable.ic_menu_save, "Son " + (keepUs / 1_000_000L) + " sn'yi kaydet", save)
                 .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Durdur", stop)
                 .setOngoing(true)
                 .build();
             }
 
+            private static final int[][] TIERS = { { 1920, 12_000_000, 60 }, { 1920, 9_000_000, 30 }, { 1280, 6_000_000, 30 } };
+            private int tierIdx = 0;
+
             private void startVideo() throws Exception {
               DisplayMetrics dm = new DisplayMetrics();
               dmgr.getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(dm);
-              float s = Math.min(1f, 1280f / Math.max(dm.widthPixels, dm.heightPixels));
-              int w = Math.max(16, ((int) (dm.widthPixels * s)) / 16 * 16);
-              int h = Math.max(16, ((int) (dm.heightPixels * s)) / 16 * 16);
+              MediaCodec c = null;
+              Surface surf = null;
+              int w = 0, h = 0;
+              Exception last = null;
+              for (int t = tierIdx; t < TIERS.length; t++) {
+                float s = Math.min(1f, (float) TIERS[t][0] / Math.max(dm.widthPixels, dm.heightPixels));
+                w = Math.max(16, ((int) (dm.widthPixels * s)) / 16 * 16);
+                h = Math.max(16, ((int) (dm.heightPixels * s)) / 16 * 16);
+                MediaFormat f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h);
+                f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+                f.setInteger(MediaFormat.KEY_BIT_RATE, TIERS[t][1]);
+                f.setInteger(MediaFormat.KEY_FRAME_RATE, TIERS[t][2]);
+                f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
+                f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L);
+                try {
+                  c = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+                  c.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                  surf = c.createInputSurface();
+                  c.start();
+                  tierIdx = t;
+                  break;
+                } catch (Exception e) {
+                  last = e;
+                  try { if (c != null) c.release(); } catch (Throwable x) { }
+                  c = null;
+                  surf = null;
+                }
+              }
+              if (c == null) throw (last != null ? last : new Exception("video kodlayici acilamadi"));
               curW = w; curH = h;
-              MediaFormat f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h);
-              f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-              f.setInteger(MediaFormat.KEY_BIT_RATE, 6_000_000);
-              f.setInteger(MediaFormat.KEY_FRAME_RATE, 30);
-              f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
-              f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L);
-              final MediaCodec c = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
-              c.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-              Surface surf = c.createInputSurface();
-              c.start();
               if (vd == null) {
                 vd = projection.createVirtualDisplay("clip", w, h, dm.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surf, null, null);
               } else {
@@ -399,8 +433,9 @@ jobs:
                 vd.setSurface(surf);
               }
               inputSurface = surf;
+              final MediaCodec fc = c;
               final int gen = vGen;
-              new Thread(() -> drainVideo(c, gen), "clip-video").start();
+              new Thread(() -> drainVideo(fc, gen), "clip-video").start();
             }
 
             private void onRotate() {
@@ -408,12 +443,12 @@ jobs:
               try {
                 DisplayMetrics dm = new DisplayMetrics();
                 dmgr.getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(dm);
-                float s = Math.min(1f, 1280f / Math.max(dm.widthPixels, dm.heightPixels));
+                float s = Math.min(1f, (float) TIERS[tierIdx][0] / Math.max(dm.widthPixels, dm.heightPixels));
                 int w = Math.max(16, ((int) (dm.widthPixels * s)) / 16 * 16);
                 int h = Math.max(16, ((int) (dm.heightPixels * s)) / 16 * 16);
                 if (w == curW && h == curH) return;
                 Surface old = inputSurface;
-                synchronized (lock) { vGen++; vBuf.clear(); vFormat = null; }
+                synchronized (lock) { vGen++; vBuf.clear(); vBytes = 0; vFormat = null; }
                 startVideo();
                 if (old != null) old.release();
               } catch (Throwable e) {
@@ -449,9 +484,14 @@ jobs:
             private void push(ArrayDeque<Frame> q, Frame f, int gen) {
               synchronized (lock) {
                 if (gen >= 0 && gen != vGen) return;
+                boolean isV = (q == vBuf);
                 q.addLast(f);
-                long cutoff = f.pts - KEEP_US - MARGIN_US;
-                while (q.size() > 1 && q.peekFirst().pts < cutoff) q.removeFirst();
+                if (isV) vBytes += f.data.length; else aBytes += f.data.length;
+                long cutoff = f.pts - keepUs - MARGIN_US;
+                while (q.size() > 1 && (q.peekFirst().pts < cutoff || (isV && vBytes > MAX_BYTES))) {
+                  Frame r = q.removeFirst();
+                  if (isV) vBytes -= r.data.length; else aBytes -= r.data.length;
+                }
               }
             }
           JAVA
@@ -539,6 +579,11 @@ jobs:
               try { c.release(); } catch (Throwable e) { }
             }
 
+            public void setSeconds(int sec) {
+              keepUs = Math.max(30, Math.min(90, sec)) * 1_000_000L;
+              try { getSystemService(NotificationManager.class).notify(1, buildNotification()); } catch (Throwable e) { }
+            }
+
             public void saveAsync(Done cb) {
               new Thread(() -> {
                 boolean ok = false;
@@ -567,7 +612,7 @@ jobs:
                 af = aFormat;
               }
               long end = v.get(v.size() - 1).pts;
-              long start = end - KEEP_US;
+              long start = end - keepUs;
               int si = -1;
               for (int i = 0; i < v.size(); i++) {
                 Frame f = v.get(i);
@@ -634,7 +679,7 @@ jobs:
               inputSurface = null;
               try { if (projection != null) projection.stop(); } catch (Throwable e) { }
               projection = null;
-              synchronized (lock) { vBuf.clear(); aBuf.clear(); vFormat = null; aFormat = null; }
+              synchronized (lock) { vBuf.clear(); aBuf.clear(); vBytes = 0; aBytes = 0; vFormat = null; aFormat = null; }
               instance = null;
               stopForeground(true);
               stopSelf();
@@ -651,6 +696,7 @@ jobs:
           JAVA
           sed -i 's/minSdkVersion = [0-9]*/minSdkVersion = 29/' android/variables.gradle
           M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#<application#<application android:largeHeap="true"#' $M
           sed -i 's#</application>#<service android:name=".ClipService" android:exported="false" android:foregroundServiceType="mediaProjection|microphone"/></application>#' $M
           sed -i 's#</manifest>#<uses-permission android:name="android.permission.RECORD_AUDIO"/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/><uses-permission android:name="android.permission.POST_NOTIFICATIONS"/></manifest>#' $M
           npx cap sync android
