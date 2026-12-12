@@ -24,10 +24,589 @@ jobs:
           npm i @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           mkdir www && cp ../index.html www/index.html
           cat > capacitor.config.json <<'EOF'
-          {"appId":"com.sesli.oda","appName":"Sesli Oda","webDir":"www"}
+          {"appId":"com.sesli.oda","appName":"Vızz","webDir":"www"}
           EOF
+          cat > inject.js <<'JS'
+          (function () {
+            try {
+              if (!window.Capacitor || !Capacitor.isNativePlatform || !Capacitor.isNativePlatform()) return;
+              var Clip = Capacitor.registerPlugin('ClipRecorder');
+              var on = false;
+              function mk(tag, css, txt) { var e = document.createElement(tag); e.style.cssText = css; if (txt) e.textContent = txt; return e; }
+              var btnCss = 'padding:10px 12px;border:0;border-radius:10px;background:#5865f2;color:#fff;font-size:14px';
+              var wrap = mk('div', 'position:fixed;right:12px;bottom:96px;z-index:99999;display:flex;flex-direction:column;align-items:flex-end;gap:8px;font-family:sans-serif');
+              var panel = mk('div', 'display:none;flex-direction:column;gap:8px;padding:12px;border-radius:14px;background:#1b1f2a;border:1px solid #394055;color:#fff;font-size:14px;max-width:230px');
+              var msg = mk('div', 'opacity:.85', 'Klip kaydı kapalı');
+              var bStart = mk('button', btnCss, '▶ Kaydı başlat');
+              var bSave = mk('button', btnCss, '💾 Son 30 sn’yi kaydet');
+              var fab = mk('button', 'width:52px;height:52px;border:0;border-radius:26px;background:#5865f2;color:#fff;font-size:22px;box-shadow:0 2px 10px rgba(0,0,0,.4)', '🎬');
+              function refresh() {
+                bStart.textContent = on ? '⏹ Kaydı durdur' : '▶ Kaydı başlat';
+                bSave.disabled = !on;
+                bSave.style.opacity = on ? 1 : 0.4;
+                msg.textContent = on ? 'Kayıt açık. Oyundayken bildirimden de kaydedebilirsin.' : 'Klip kaydı kapalı';
+                fab.style.background = on ? '#d93a3a' : '#5865f2';
+              }
+              bStart.onclick = function () {
+                if (on) { Clip.stop().then(function () { on = false; refresh(); }); return; }
+                msg.textContent = 'İzin isteniyor…';
+                Clip.start().then(function () { on = true; refresh(); }).catch(function (e) { msg.textContent = (e && e.message) || 'Başlatılamadı'; });
+              };
+              bSave.onclick = function () {
+                msg.textContent = 'Kaydediliyor…';
+                Clip.save().then(function (r) { msg.textContent = r.message || 'Kaydedildi'; }).catch(function (e) { msg.textContent = (e && e.message) || 'Kaydedilemedi'; });
+              };
+              fab.onclick = function () { panel.style.display = panel.style.display === 'none' ? 'flex' : 'none'; };
+              panel.appendChild(msg); panel.appendChild(bStart); panel.appendChild(bSave);
+              wrap.appendChild(panel); wrap.appendChild(fab);
+              document.body.appendChild(wrap);
+              refresh();
+              Clip.status().then(function (r) { on = !!r.running; refresh(); }).catch(function () {});
+            } catch (e) {}
+          })();
+          JS
+          python3 - <<'PY'
+          p = 'www/index.html'
+          s = open(p, encoding='utf-8').read()
+          j = open('inject.js', encoding='utf-8').read()
+          s = s.replace('</body>', '<script>' + j + '</script></body>', 1)
+          open(p, 'w', encoding='utf-8').write(s)
+          PY
           npx cap add android
-          sed -i 's#</manifest>#<uses-permission android:name="android.permission.RECORD_AUDIO"/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/></manifest>#' android/app/src/main/AndroidManifest.xml
+          D=android/app/src/main/java/com/sesli/oda
+          cat > $D/MainActivity.java <<'JAVA'
+          package com.sesli.oda;
+
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+            @Override
+            public void onCreate(Bundle savedInstanceState) {
+              registerPlugin(ClipRecorderPlugin.class);
+              super.onCreate(savedInstanceState);
+            }
+          }
+          JAVA
+          cat > $D/ClipRecorderPlugin.java <<'JAVA'
+          package com.sesli.oda;
+
+          import android.Manifest;
+          import android.app.Activity;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.pm.PackageManager;
+          import android.media.projection.MediaProjectionManager;
+          import android.os.Build;
+          import androidx.activity.result.ActivityResult;
+          import androidx.core.app.ActivityCompat;
+          import androidx.core.content.ContextCompat;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.ActivityCallback;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+          import java.util.ArrayList;
+          import java.util.List;
+
+          @CapacitorPlugin(name = "ClipRecorder")
+          public class ClipRecorderPlugin extends Plugin {
+
+            private boolean granted(String p) {
+              return ContextCompat.checkSelfPermission(getContext(), p) == PackageManager.PERMISSION_GRANTED;
+            }
+
+            @PluginMethod
+            public void start(PluginCall call) {
+              if (ClipService.running) { call.resolve(); return; }
+              List<String> need = new ArrayList<>();
+              if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) need.add(Manifest.permission.POST_NOTIFICATIONS);
+              if (!granted(Manifest.permission.RECORD_AUDIO)) need.add(Manifest.permission.RECORD_AUDIO);
+              if (!need.isEmpty()) {
+                ActivityCompat.requestPermissions(getActivity(), need.toArray(new String[0]), 4242);
+                call.reject("İzinleri verip tekrar başlat'a bas");
+                return;
+              }
+              MediaProjectionManager m = (MediaProjectionManager) getContext().getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+              startActivityForResult(call, m.createScreenCaptureIntent(), "onCaptureResult");
+            }
+
+            @ActivityCallback
+            private void onCaptureResult(PluginCall call, ActivityResult result) {
+              if (call == null) return;
+              if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null) {
+                call.reject("Ekran kaydı izni verilmedi");
+                return;
+              }
+              Intent i = new Intent(getContext(), ClipService.class);
+              i.setAction(ClipService.ACTION_START);
+              i.putExtra("code", result.getResultCode());
+              i.putExtra("data", result.getData());
+              ContextCompat.startForegroundService(getContext(), i);
+              call.resolve();
+            }
+
+            @PluginMethod
+            public void stop(PluginCall call) {
+              Intent i = new Intent(getContext(), ClipService.class);
+              i.setAction(ClipService.ACTION_STOP);
+              getContext().startService(i);
+              call.resolve();
+            }
+
+            @PluginMethod
+            public void save(PluginCall call) {
+              ClipService s = ClipService.instance;
+              if (s == null) { call.reject("Kayıt çalışmıyor"); return; }
+              s.saveAsync((ok, msg) -> {
+                if (ok) {
+                  JSObject o = new JSObject();
+                  o.put("message", msg);
+                  call.resolve(o);
+                } else {
+                  call.reject(msg);
+                }
+              });
+            }
+
+            @PluginMethod
+            public void status(PluginCall call) {
+              JSObject o = new JSObject();
+              o.put("running", ClipService.running);
+              call.resolve(o);
+            }
+          }
+          JAVA
+                    cat > $D/ClipService.java <<'JAVA'
+          package com.sesli.oda;
+
+          import android.Manifest;
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.app.Service;
+          import android.content.ContentValues;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.pm.PackageManager;
+          import android.content.pm.ServiceInfo;
+          import android.hardware.display.DisplayManager;
+          import android.hardware.display.VirtualDisplay;
+          import android.media.AudioAttributes;
+          import android.media.AudioFormat;
+          import android.media.AudioPlaybackCaptureConfiguration;
+          import android.media.AudioRecord;
+          import android.media.MediaCodec;
+          import android.media.MediaCodecInfo;
+          import android.media.MediaFormat;
+          import android.media.MediaMuxer;
+          import android.media.projection.MediaProjection;
+          import android.media.projection.MediaProjectionManager;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Handler;
+          import android.os.IBinder;
+          import android.os.Looper;
+          import android.os.ParcelFileDescriptor;
+          import android.provider.MediaStore;
+          import android.util.DisplayMetrics;
+          import android.view.Display;
+          import android.view.Surface;
+          import android.widget.Toast;
+          import java.nio.ByteBuffer;
+          import java.text.SimpleDateFormat;
+          import java.util.ArrayDeque;
+          import java.util.ArrayList;
+          import java.util.Date;
+          import java.util.List;
+          import java.util.Locale;
+
+          public class ClipService extends Service {
+            public static final String ACTION_START = "com.sesli.oda.START";
+            public static final String ACTION_SAVE = "com.sesli.oda.SAVE";
+            public static final String ACTION_STOP = "com.sesli.oda.STOP";
+            private static final String CH = "clip";
+            private static final long KEEP_US = 30_000_000L;
+            private static final long MARGIN_US = 3_000_000L;
+
+            public interface Done { void run(boolean ok, String msg); }
+
+            static ClipService instance;
+            static volatile boolean running = false;
+
+            private static class Frame {
+              final byte[] data; final long pts; final int flags;
+              Frame(byte[] d, long p, int f) { data = d; pts = p; flags = f; }
+            }
+
+            private final Object lock = new Object();
+            private final ArrayDeque<Frame> vBuf = new ArrayDeque<>();
+            private final ArrayDeque<Frame> aBuf = new ArrayDeque<>();
+            private MediaFormat vFormat, aFormat;
+            private MediaProjection projection;
+            private VirtualDisplay vd;
+            private Surface inputSurface;
+            private AudioRecord rec;
+            private MediaCodec aenc;
+            private volatile boolean alive = false;
+            private volatile int vGen = 0;
+            private int curW, curH;
+            private final Handler main = new Handler(Looper.getMainLooper());
+            private DisplayManager dmgr;
+            private DisplayManager.DisplayListener dl;
+
+            @Override
+            public IBinder onBind(Intent i) { return null; }
+
+            @Override
+            public int onStartCommand(Intent intent, int flags, int startId) {
+              String a = intent == null ? null : intent.getAction();
+              if (ACTION_START.equals(a)) {
+                startCapture(intent);
+              } else if (ACTION_SAVE.equals(a)) {
+                if (running) saveAsync(null); else toast("Klip kaydı çalışmıyor");
+              } else if (ACTION_STOP.equals(a)) {
+                stopAll();
+              }
+              return START_NOT_STICKY;
+            }
+
+            private void toast(String s) {
+              main.post(() -> Toast.makeText(getApplicationContext(), s, Toast.LENGTH_LONG).show());
+            }
+
+            private void startCapture(Intent intent) {
+              try {
+                NotificationChannel ch = new NotificationChannel(CH, "Klip kaydı", NotificationManager.IMPORTANCE_LOW);
+                getSystemService(NotificationManager.class).createNotificationChannel(ch);
+                int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
+                if (Build.VERSION.SDK_INT >= 30 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                  type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+                }
+                startForeground(1, buildNotification(), type);
+                if (running) return;
+                int code = intent.getIntExtra("code", 0);
+                Intent data = intent.getParcelableExtra("data");
+                MediaProjectionManager pm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+                projection = pm.getMediaProjection(code, data);
+                projection.registerCallback(new MediaProjection.Callback() {
+                  @Override public void onStop() { main.post(() -> stopAll()); }
+                }, main);
+                dmgr = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
+                alive = true;
+                instance = this;
+                running = true;
+                startVideo();
+                startAudio();
+                dl = new DisplayManager.DisplayListener() {
+                  @Override public void onDisplayAdded(int id) {}
+                  @Override public void onDisplayRemoved(int id) {}
+                  @Override public void onDisplayChanged(int id) { if (id == Display.DEFAULT_DISPLAY) onRotate(); }
+                };
+                dmgr.registerDisplayListener(dl, main);
+                toast("Klip kaydı başladı");
+              } catch (Throwable e) {
+                toast("Başlatılamadı: " + e.getMessage());
+                stopAll();
+              }
+            }
+
+            private Notification buildNotification() {
+              int fl = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
+              PendingIntent save = PendingIntent.getService(this, 1, new Intent(this, ClipService.class).setAction(ACTION_SAVE), fl);
+              PendingIntent stop = PendingIntent.getService(this, 2, new Intent(this, ClipService.class).setAction(ACTION_STOP), fl);
+              PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), fl);
+              return new Notification.Builder(this, CH)
+                .setContentTitle("Vızz: klip kaydı açık")
+                .setContentText("Son 30 saniyeyi kaydetmek için aşağıdaki düğmeye dokun")
+                .setSmallIcon(android.R.drawable.ic_menu_camera)
+                .setContentIntent(open)
+                .addAction(android.R.drawable.ic_menu_save, "Son 30 sn'yi kaydet", save)
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Durdur", stop)
+                .setOngoing(true)
+                .build();
+            }
+
+            private void startVideo() throws Exception {
+              DisplayMetrics dm = new DisplayMetrics();
+              dmgr.getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(dm);
+              float s = Math.min(1f, 1280f / Math.max(dm.widthPixels, dm.heightPixels));
+              int w = Math.max(16, ((int) (dm.widthPixels * s)) / 16 * 16);
+              int h = Math.max(16, ((int) (dm.heightPixels * s)) / 16 * 16);
+              curW = w; curH = h;
+              MediaFormat f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h);
+              f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+              f.setInteger(MediaFormat.KEY_BIT_RATE, 6_000_000);
+              f.setInteger(MediaFormat.KEY_FRAME_RATE, 30);
+              f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
+              f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L);
+              final MediaCodec c = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+              c.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+              Surface surf = c.createInputSurface();
+              c.start();
+              if (vd == null) {
+                vd = projection.createVirtualDisplay("clip", w, h, dm.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surf, null, null);
+              } else {
+                vd.resize(w, h, dm.densityDpi);
+                vd.setSurface(surf);
+              }
+              inputSurface = surf;
+              final int gen = vGen;
+              new Thread(() -> drainVideo(c, gen), "clip-video").start();
+            }
+
+            private void onRotate() {
+              if (!alive) return;
+              try {
+                DisplayMetrics dm = new DisplayMetrics();
+                dmgr.getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(dm);
+                float s = Math.min(1f, 1280f / Math.max(dm.widthPixels, dm.heightPixels));
+                int w = Math.max(16, ((int) (dm.widthPixels * s)) / 16 * 16);
+                int h = Math.max(16, ((int) (dm.heightPixels * s)) / 16 * 16);
+                if (w == curW && h == curH) return;
+                Surface old = inputSurface;
+                synchronized (lock) { vGen++; vBuf.clear(); vFormat = null; }
+                startVideo();
+                if (old != null) old.release();
+              } catch (Throwable e) {
+                toast("Ekran döndürülürken kayıt durdu: " + e.getMessage());
+                stopAll();
+              }
+            }
+
+            private void drainVideo(MediaCodec c, int gen) {
+              MediaCodec.BufferInfo bi = new MediaCodec.BufferInfo();
+              try {
+                while (alive && gen == vGen) {
+                  int i = c.dequeueOutputBuffer(bi, 20_000);
+                  if (i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    synchronized (lock) { if (gen == vGen) vFormat = c.getOutputFormat(); }
+                  } else if (i >= 0) {
+                    if (bi.size > 0 && (bi.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                      ByteBuffer b = c.getOutputBuffer(i);
+                      byte[] d = new byte[bi.size];
+                      b.position(bi.offset);
+                      b.limit(bi.offset + bi.size);
+                      b.get(d);
+                      push(vBuf, new Frame(d, bi.presentationTimeUs, bi.flags), gen);
+                    }
+                    c.releaseOutputBuffer(i, false);
+                  }
+                }
+              } catch (Throwable e) { }
+              try { c.stop(); } catch (Throwable e) { }
+              try { c.release(); } catch (Throwable e) { }
+            }
+
+            private void push(ArrayDeque<Frame> q, Frame f, int gen) {
+              synchronized (lock) {
+                if (gen >= 0 && gen != vGen) return;
+                q.addLast(f);
+                long cutoff = f.pts - KEEP_US - MARGIN_US;
+                while (q.size() > 1 && q.peekFirst().pts < cutoff) q.removeFirst();
+              }
+            }
+          JAVA
+          cat >> $D/ClipService.java <<'JAVA'
+                      private void startAudio() {
+              if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return;
+              try {
+                AudioPlaybackCaptureConfiguration cfg = new AudioPlaybackCaptureConfiguration.Builder(projection)
+                  .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                  .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                  .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                  .build();
+                AudioFormat af = new AudioFormat.Builder()
+                  .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                  .setSampleRate(44100)
+                  .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
+                  .build();
+                int min = AudioRecord.getMinBufferSize(44100, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT);
+                rec = new AudioRecord.Builder()
+                  .setAudioFormat(af)
+                  .setBufferSizeInBytes(Math.max(min, 8192) * 2)
+                  .setAudioPlaybackCaptureConfig(cfg)
+                  .build();
+                MediaFormat f = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, 44100, 2);
+                f.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
+                f.setInteger(MediaFormat.KEY_BIT_RATE, 128000);
+                f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384);
+                aenc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC);
+                aenc.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                aenc.start();
+                rec.startRecording();
+                new Thread(this::audioLoop, "clip-audio").start();
+              } catch (Throwable e) {
+                try { if (rec != null) rec.release(); } catch (Throwable x) { }
+                try { if (aenc != null) aenc.release(); } catch (Throwable x) { }
+                rec = null;
+                aenc = null;
+                toast("Ses yakalanamadı, sadece görüntü kaydedilecek");
+              }
+            }
+
+            private void audioLoop() {
+              AudioRecord r = rec;
+              MediaCodec c = aenc;
+              byte[] buf = new byte[4096];
+              MediaCodec.BufferInfo bi = new MediaCodec.BufferInfo();
+              long base = System.nanoTime() / 1000;
+              long samples = 0;
+              try {
+                while (alive) {
+                  int n = r.read(buf, 0, buf.length);
+                  if (n > 0) {
+                    int idx = c.dequeueInputBuffer(5_000);
+                    if (idx >= 0) {
+                      ByteBuffer ib = c.getInputBuffer(idx);
+                      ib.clear();
+                      ib.put(buf, 0, n);
+                      c.queueInputBuffer(idx, 0, n, base + samples * 1_000_000L / 44100, 0);
+                      samples += n / 4;
+                    }
+                  } else if (n < 0) {
+                    break;
+                  }
+                  int o;
+                  while ((o = c.dequeueOutputBuffer(bi, 0)) != MediaCodec.INFO_TRY_AGAIN_LATER) {
+                    if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                      synchronized (lock) { aFormat = c.getOutputFormat(); }
+                    } else if (o >= 0) {
+                      if (bi.size > 0 && (bi.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                        ByteBuffer b = c.getOutputBuffer(o);
+                        byte[] d = new byte[bi.size];
+                        b.position(bi.offset);
+                        b.limit(bi.offset + bi.size);
+                        b.get(d);
+                        push(aBuf, new Frame(d, bi.presentationTimeUs, bi.flags), -1);
+                      }
+                      c.releaseOutputBuffer(o, false);
+                    }
+                  }
+                }
+              } catch (Throwable e) { }
+              try { r.stop(); } catch (Throwable e) { }
+              try { r.release(); } catch (Throwable e) { }
+              try { c.stop(); } catch (Throwable e) { }
+              try { c.release(); } catch (Throwable e) { }
+            }
+
+            public void saveAsync(Done cb) {
+              new Thread(() -> {
+                boolean ok = false;
+                String msg;
+                try {
+                  msg = "Klip galeriye kaydedildi: " + save();
+                  ok = true;
+                } catch (Throwable e) {
+                  msg = "Kaydedilemedi: " + e.getMessage();
+                }
+                toast(msg);
+                if (cb != null) cb.run(ok, msg);
+              }, "clip-save").start();
+            }
+
+            private String save() throws Exception {
+              List<Frame> v;
+              List<Frame> a;
+              MediaFormat vf;
+              MediaFormat af;
+              synchronized (lock) {
+                if (vFormat == null || vBuf.isEmpty()) throw new Exception("henüz görüntü yok, birkaç saniye bekle");
+                v = new ArrayList<>(vBuf);
+                a = new ArrayList<>(aBuf);
+                vf = vFormat;
+                af = aFormat;
+              }
+              long end = v.get(v.size() - 1).pts;
+              long start = end - KEEP_US;
+              int si = -1;
+              for (int i = 0; i < v.size(); i++) {
+                Frame f = v.get(i);
+                if ((f.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0 && f.pts >= start) { si = i; break; }
+              }
+              if (si < 0) {
+                for (int i = 0; i < v.size(); i++) {
+                  if ((v.get(i).flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0) { si = i; break; }
+                }
+              }
+              if (si < 0) throw new Exception("anahtar kare bulunamadı");
+              long t0 = v.get(si).pts;
+
+              String name = "Vizz_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".mp4";
+              ContentValues cv = new ContentValues();
+              cv.put(MediaStore.Video.Media.DISPLAY_NAME, name);
+              cv.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
+              cv.put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Vizz");
+              cv.put(MediaStore.Video.Media.IS_PENDING, 1);
+              Uri uri = getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cv);
+              if (uri == null) throw new Exception("dosya oluşturulamadı");
+              try {
+                ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(uri, "rw");
+                MediaMuxer mux = new MediaMuxer(pfd.getFileDescriptor(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+                int vt = mux.addTrack(vf);
+                boolean withAudio = af != null && !a.isEmpty();
+                int at = withAudio ? mux.addTrack(af) : -1;
+                mux.start();
+                MediaCodec.BufferInfo bi = new MediaCodec.BufferInfo();
+                for (int i = si; i < v.size(); i++) {
+                  Frame f = v.get(i);
+                  bi.set(0, f.data.length, Math.max(0, f.pts - t0), f.flags);
+                  mux.writeSampleData(vt, ByteBuffer.wrap(f.data), bi);
+                }
+                if (at >= 0) {
+                  for (Frame f : a) {
+                    if (f.pts < t0 || f.pts > end) continue;
+                    bi.set(0, f.data.length, f.pts - t0, f.flags);
+                    mux.writeSampleData(at, ByteBuffer.wrap(f.data), bi);
+                  }
+                }
+                mux.stop();
+                mux.release();
+                pfd.close();
+                ContentValues done = new ContentValues();
+                done.put(MediaStore.Video.Media.IS_PENDING, 0);
+                getContentResolver().update(uri, done, null, null);
+              } catch (Throwable e) {
+                try { getContentResolver().delete(uri, null, null); } catch (Throwable x) { }
+                throw new Exception(e.getMessage());
+              }
+              return name;
+            }
+
+            private void stopAll() {
+              alive = false;
+              running = false;
+              vGen++;
+              try { if (dl != null && dmgr != null) dmgr.unregisterDisplayListener(dl); } catch (Throwable e) { }
+              dl = null;
+              try { if (vd != null) vd.release(); } catch (Throwable e) { }
+              vd = null;
+              try { if (inputSurface != null) inputSurface.release(); } catch (Throwable e) { }
+              inputSurface = null;
+              try { if (projection != null) projection.stop(); } catch (Throwable e) { }
+              projection = null;
+              synchronized (lock) { vBuf.clear(); aBuf.clear(); vFormat = null; aFormat = null; }
+              instance = null;
+              stopForeground(true);
+              stopSelf();
+            }
+
+            @Override
+            public void onDestroy() {
+              alive = false;
+              running = false;
+              instance = null;
+              super.onDestroy();
+            }
+          }
+          JAVA
+          sed -i 's/minSdkVersion = [0-9]*/minSdkVersion = 29/' android/variables.gradle
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#</application>#<service android:name=".ClipService" android:exported="false" android:foregroundServiceType="mediaProjection|microphone"/></application>#' $M
+          sed -i 's#</manifest>#<uses-permission android:name="android.permission.RECORD_AUDIO"/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/><uses-permission android:name="android.permission.POST_NOTIFICATIONS"/></manifest>#' $M
           npx cap sync android
       - name: APK derle
         run: cd app/android && chmod +x gradlew && ./gradlew assembleDebug
@@ -35,5 +614,5 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-${{ github.run_number }}
-          name: Sesli Oda APK ${{ github.run_number }}
+          name: Vızz APK ${{ github.run_number }}
           files: app/android/app/build/outputs/apk/debug/app-debug.apk
