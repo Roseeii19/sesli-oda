@@ -1,0 +1,26 @@
+name: Zip dosyasini ac
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip
+        run: |
+          if [ -f index.zip ]; then
+            mkdir tmp
+            unzip -o index.zip -d tmp
+            f=$(find tmp -type f \( -name 'index.html' -o -name 'index.txt' \) | head -n 1)
+            if [ -n "$f" ]; then cp "$f" index.html; fi
+            rm -rf tmp
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            git add index.html
+            git rm -q index.zip
+            git commit -m "index.zip acildi" || true
+            git push || true
+          fi
