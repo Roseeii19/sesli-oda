@@ -301,8 +301,7 @@ async function loadProfiles(uids) {
   const need = [...new Set((uids || []).filter(Boolean))].filter(u => !profiles.has(u));
   if (!need.length) return;
   await Promise.all(need.map(async u => {
-    let admin = false;
-    try { admin = (await getDoc(doc(db, 'admins', u))).exists(); } catch {}
+    const admin = ADMIN_UIDS.has(u);
     let pr;
     try { const s = await getDoc(doc(db, 'users', u)); pr = safeProfile(s.exists() ? s.data() : null); }
     catch { pr = safeProfile(null); }
@@ -427,8 +426,9 @@ function enterApp(uid, username) {
   $('meName').textContent = username;
   setMeAvatar();
   loadProfiles([uid]);
-  Promise.all([getDoc(doc(db, 'users', uid)), getDoc(doc(db, 'admins', uid)).catch(() => null)])
-    .then(([sn, ad]) => { myXp = Math.max(0, Math.floor(Number(sn.data()?.xp) || 0)); myAdmin = !!(ad && ad.exists()); })
+  myAdmin = ADMIN_UIDS.has(uid);
+  getDoc(doc(db, 'users', uid))
+    .then(sn => { myXp = Math.max(0, Math.floor(Number(sn.data()?.xp) || 0)); })
     .catch(() => {}).finally(() => { xpReady = true; renderLevel(); rerenderAll(); });
   subs.push(onSnapshot(query(collection(db, 'friendships'), where('members', 'array-contains', uid)), s => {
     friendships = s.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -772,6 +772,10 @@ function levelInfo(xp) {
   const base = xpFor(L), need = L >= MAX_LEVEL ? 0 : xpFor(L + 1) - base;
   return { level: L, cur: xp - base, need, pct: need ? Math.min(100, (xp - base) / need * 100) : 100 };
 }
+/* Admin hesapları: kullanıcı kimliklerini (UID) buraya ekle. Admin = seviye 100 + ADMİN rozeti */
+const ADMIN_UIDS = new Set([
+  'l3OOIlqFXdgM2NYbtwFzrnF2Ds72'
+]);
 let myXp = 0, pendingXp = 0, xpReady = false, myAdmin = false;
 const adminBadge = uid => ((me && uid === me.uid) ? myAdmin : !!profiles.get(uid)?.admin) ? '<span class="admin">ADMİN</span>' : '';
 const infoOf = xp => levelInfo(xp);
