@@ -56,6 +56,14 @@ button.small{padding:8px 12px;font-size:14px}
 #toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#2b303b;color:var(--text);padding:12px 16px;border-radius:10px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw;text-align:center;z-index:9}
 #toast.show{opacity:1}
 #loading{text-align:center;margin-top:40vh}
+.pw{position:relative}
+.pw input{padding-right:52px}
+.eye{position:absolute;right:3px;top:3px;bottom:3px;padding:0 12px;background:transparent;font-size:18px;border-radius:8px}
+.bigavatar{display:flex;justify-content:center}
+.bigavatar .avatar{width:104px;height:104px;font-size:42px}
+.swatches{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:4px}
+.sw{width:38px;height:38px;border-radius:50%;padding:0;border:3px solid transparent}
+.sw.sel{border-color:#fff}
 </style>
 </head>
 <body>
@@ -69,14 +77,14 @@ button.small{padding:8px 12px;font-size:14px}
     <div class="tabs"><button id="tabLogin" class="active">Giriş yap</button><button id="tabRegister">Kayıt ol</button></div>
     <form id="loginForm" class="card">
       <label>E-posta</label><input id="loginEmail" type="email" autocomplete="email" required>
-      <label>Şifre</label><input id="loginPass" type="password" autocomplete="current-password" required>
+      <label>Şifre</label><div class="pw"><input id="loginPass" type="password" autocomplete="current-password" required><button type="button" class="eye" data-for="loginPass" aria-label="Şifreyi göster">👁️</button></div>
       <div class="err" id="loginErr"></div>
       <button class="full" type="submit">Giriş yap</button>
     </form>
     <form id="registerForm" class="card hidden">
       <label>Kullanıcı adı</label><input id="regName" autocomplete="username" required maxlength="20" placeholder="örn. ahmet_42">
       <label>E-posta</label><input id="regEmail" type="email" autocomplete="email" required>
-      <label>Şifre (en az 6 karakter)</label><input id="regPass" type="password" autocomplete="new-password" required minlength="6">
+      <label>Şifre (en az 6 karakter)</label><div class="pw"><input id="regPass" type="password" autocomplete="new-password" required minlength="6"><button type="button" class="eye" data-for="regPass" aria-label="Şifreyi göster">👁️</button></div>
       <div class="err" id="regErr"></div>
       <button class="full" type="submit">Kayıt ol</button>
     </form>
@@ -85,7 +93,7 @@ button.small{padding:8px 12px;font-size:14px}
   <!-- ANA EKRAN -->
   <section id="mainView" class="hidden">
     <div class="top">
-      <div class="row"><div class="avatar" id="meAvatar"></div><div><div class="name" id="meName"></div><div class="meta">Çevrimiçi</div></div></div>
+      <div class="row clickable" id="meBox"><span id="meAvatarWrap"></span><div><div class="name" id="meName"></div><div class="meta">Profilini düzenle ›</div></div></div>
       <button class="ghost small" id="logoutBtn">Çıkış</button>
     </div>
     <div class="tabs"><button id="tabRooms" class="active">Odalar</button><button id="tabFriends">Arkadaşlar<span id="reqBadge" class="badge hidden"></span></button></div>
@@ -124,6 +132,32 @@ button.small{padding:8px 12px;font-size:14px}
     <h3>Üyeler</h3>
     <div id="memberList" class="list"></div>
   </section>
+
+  <!-- PROFİL -->
+  <section id="profileView" class="hidden">
+    <button class="back" id="profileBack">‹ Geri</button>
+    <h2>Profilim</h2>
+    <div class="card" style="margin-top:14px;text-align:center">
+      <div id="profilePreview" class="bigavatar"></div>
+      <div class="row" style="justify-content:center;margin-top:14px">
+        <button type="button" class="ghost small" id="photoPick">📷 Fotoğraf seç</button>
+        <button type="button" class="ghost small" id="photoRemove">Kaldır</button>
+      </div>
+      <input id="photoFile" type="file" accept="image/*" class="hidden">
+      <div style="text-align:left">
+        <label>Avatar rengi</label>
+      </div>
+      <div class="swatches" id="swatches"></div>
+      <div style="text-align:left">
+        <label>Durum yazısı</label>
+        <input id="bioInput" maxlength="60" placeholder="Örn. Oyundayım 🎮">
+        <label>Kullanıcı adı (değiştirilemez)</label>
+        <input id="profileName" disabled>
+      </div>
+      <div class="err" id="profileErr"></div>
+      <button class="full" id="profileSave">Kaydet</button>
+    </div>
+  </section>
 </div>
 <div id="toast"></div>
 <div id="audios" style="display:none"></div>
@@ -151,12 +185,45 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const COLORS = ['#5b8cff','#e5735b','#2ecc71','#b06cf0','#e0a32e','#1fb5c9','#ec5f9a','#7f8c9d'];
 const color = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
-const avatar = name => `<div class="avatar" style="background:${color(name)}">${esc((name || '?')[0].toLocaleUpperCase('tr'))}</div>`;
+const profiles = new Map();
+function safeProfile(d) {
+  d = d || {};
+  return {
+    photo: typeof d.photo === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]{1,80000}$/.test(d.photo) ? d.photo : '',
+    color: typeof d.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(d.color) ? d.color : '',
+    bio: typeof d.bio === 'string' ? d.bio.slice(0, 60) : ''
+  };
+}
+function avatar(name, uid, override) {
+  const p = override || (uid && profiles.get(uid)) || null;
+  const letter = esc((name || '?')[0].toLocaleUpperCase('tr'));
+  if (p && p.photo && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(p.photo)) {
+    return `<div class="avatar" style="background-image:url(${p.photo});background-size:cover;background-position:center"></div>`;
+  }
+  const bg = p && /^#[0-9a-fA-F]{6}$/.test(p.color || '') ? p.color : color(name);
+  return `<div class="avatar" style="background:${bg}">${letter}</div>`;
+}
+async function loadProfiles(uids) {
+  const need = [...new Set((uids || []).filter(Boolean))].filter(u => !profiles.has(u));
+  if (!need.length) return;
+  await Promise.all(need.map(async u => {
+    try { const s = await getDoc(doc(db, 'users', u)); profiles.set(u, safeProfile(s.exists() ? s.data() : null)); }
+    catch { profiles.set(u, safeProfile(null)); }
+  }));
+  rerenderAll();
+}
+function rerenderAll() {
+  if (!me) return;
+  setMeAvatar();
+  renderFriends(); renderRooms();
+  if (currentRoom?.data) renderRoom();
+  if (currentRoom) renderParticipants();
+}
 let toastTimer;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3000); }
-function show(view) { $('loading').classList.add('hidden'); for (const v of ['authView','mainView','roomView']) $(v).classList.toggle('hidden', v !== view); }
-function itemHtml(name, meta, actions = '') {
-  return `<div class="item">${avatar(name)}<div class="grow"><div class="name">${esc(name)}</div><div class="meta">${esc(meta)}</div></div><div class="row">${actions}</div></div>`;
+function show(view) { $('loading').classList.add('hidden'); for (const v of ['authView','mainView','roomView','profileView']) $(v).classList.toggle('hidden', v !== view); }
+function itemHtml(name, meta, actions = '', uid = '') {
+  return `<div class="item">${avatar(name, uid)}<div class="grow"><div class="name">${esc(name)}</div><div class="meta">${esc(meta)}</div></div><div class="row">${actions}</div></div>`;
 }
 
 const ERR = {
@@ -194,6 +261,13 @@ function authTab(login) {
   $('registerForm').classList.toggle('hidden', login);
 }
 $('tabLogin').onclick = () => authTab(true);
+document.querySelectorAll('.eye').forEach(b => b.onclick = () => {
+  const i = $(b.dataset.for);
+  const reveal = i.type === 'password';
+  i.type = reveal ? 'text' : 'password';
+  b.textContent = reveal ? '🙈' : '👁️';
+  b.setAttribute('aria-label', reveal ? 'Şifreyi gizle' : 'Şifreyi göster');
+});
 $('tabRegister').onclick = () => authTab(false);
 
 $('loginForm').onsubmit = async e => {
@@ -252,11 +326,12 @@ function enterApp(uid, username) {
   if (me && me.uid === uid) return;
   me = { uid, username };
   $('meName').textContent = username;
-  $('meAvatar').style.background = color(username);
-  $('meAvatar').textContent = username[0].toLocaleUpperCase('tr');
+  setMeAvatar();
+  loadProfiles([uid]);
   subs.push(onSnapshot(query(collection(db, 'friendships'), where('members', 'array-contains', uid)), s => {
     friendships = s.docs.map(d => ({ id: d.id, ...d.data() }));
     renderFriends();
+    loadProfiles(friendships.map(otherId));
     if (currentRoom) renderInvite();
   }, err => toast(errMsg(err))));
   subs.push(onSnapshot(query(collection(db, 'rooms'), where('members', 'array-contains', uid)), s => {
@@ -274,6 +349,71 @@ async function cleanupAll() {
 }
 
 $('logoutBtn').onclick = async () => { await leaveVoice(); closeRoom(); signOut(auth); };
+
+/* ---------- profil ---------- */
+let draft = null;
+function setMeAvatar() { if (me) $('meAvatarWrap').innerHTML = avatar(me.username, me.uid); }
+function drawPreview() { $('profilePreview').innerHTML = avatar(me.username, null, draft); }
+function drawSwatches() {
+  const cur = draft.color || color(me.username);
+  $('swatches').innerHTML = COLORS.map(c => `<button type="button" class="sw${c === cur ? ' sel' : ''}" style="background:${c}" data-c="${c}" aria-label="Renk"></button>`).join('');
+}
+function openProfile() {
+  draft = { ...(profiles.get(me.uid) || safeProfile(null)) };
+  $('bioInput').value = draft.bio;
+  $('profileName').value = me.username;
+  $('profileErr').textContent = '';
+  drawSwatches(); drawPreview();
+  show('profileView');
+}
+function resizeImage(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const S = 160, c = document.createElement('canvas');
+      c.width = c.height = S;
+      const m = Math.min(img.width, img.height);
+      c.getContext('2d').drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, S, S);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/jpeg', 0.8));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Bu görsel açılamadı, başka bir fotoğraf dene.')); };
+    img.src = url;
+  });
+}
+$('meBox').onclick = openProfile;
+$('profileBack').onclick = () => show('mainView');
+$('swatches').onclick = e => {
+  const b = e.target.closest('[data-c]');
+  if (!b) return;
+  draft.color = b.dataset.c; drawSwatches(); drawPreview();
+};
+$('photoPick').onclick = () => $('photoFile').click();
+$('photoFile').onchange = async e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  $('profileErr').textContent = '';
+  try { draft.photo = await resizeImage(f); drawPreview(); }
+  catch (err) { $('profileErr').textContent = err.message; }
+};
+$('photoRemove').onclick = () => { draft.photo = ''; drawPreview(); };
+$('bioInput').oninput = e => { draft.bio = e.target.value.slice(0, 60); };
+$('profileSave').onclick = async () => {
+  const btn = $('profileSave');
+  btn.disabled = true;
+  $('profileErr').textContent = '';
+  try {
+    const data = { photo: draft.photo || '', color: draft.color || '', bio: (draft.bio || '').trim() };
+    await setDoc(doc(db, 'users', me.uid), data, { merge: true });
+    profiles.set(me.uid, safeProfile(data));
+    rerenderAll();
+    toast('Profil kaydedildi');
+    show('mainView');
+  } catch (err) { $('profileErr').textContent = errMsg(err); }
+  finally { btn.disabled = false; }
+};
 
 /* ---------- ana ekran sekmeleri ---------- */
 function mainTab(roomsTab) {
@@ -318,11 +458,11 @@ function renderFriends() {
   $('incomingWrap').classList.toggle('hidden', !inc.length);
   $('outgoingWrap').classList.toggle('hidden', !out.length);
   $('incomingList').innerHTML = inc.map(f => itemHtml(otherName(f), 'Arkadaşlık isteği gönderdi',
-    `<button class="ok small" data-act="accept" data-id="${esc(f.id)}">Kabul</button><button class="ghost small" data-act="remove" data-id="${esc(f.id)}">Reddet</button>`)).join('');
+    `<button class="ok small" data-act="accept" data-id="${esc(f.id)}">Kabul</button><button class="ghost small" data-act="remove" data-id="${esc(f.id)}">Reddet</button>`, otherId(f))).join('');
   $('outgoingList').innerHTML = out.map(f => itemHtml(otherName(f), 'Yanıt bekleniyor',
-    `<button class="ghost small" data-act="remove" data-id="${esc(f.id)}">İptal</button>`)).join('');
+    `<button class="ghost small" data-act="remove" data-id="${esc(f.id)}">İptal</button>`, otherId(f))).join('');
   $('friendList').innerHTML = acc.length
-    ? acc.map(f => itemHtml(otherName(f), 'Arkadaş', `<button class="ghost small" data-act="unfriend" data-id="${esc(f.id)}">Sil</button>`)).join('')
+    ? acc.map(f => itemHtml(otherName(f), profiles.get(otherId(f))?.bio || 'Arkadaş', `<button class="ghost small" data-act="unfriend" data-id="${esc(f.id)}">Sil</button>`, otherId(f))).join('')
     : '<div class="empty">Henüz arkadaşın yok. Kullanıcı adıyla arkadaş ekleyebilirsin.</div>';
 }
 
@@ -381,6 +521,7 @@ function openRoom(id) {
     }
     currentRoom.data = s.data();
     renderRoom();
+    loadProfiles(s.data().members);
   }, () => {
     toast('Bu odaya artık erişimin yok.');
     leaveVoice(); closeRoom(); show('mainView');
@@ -388,6 +529,7 @@ function openRoom(id) {
   roomSubs.push(onSnapshot(collection(db, 'rooms', id, 'participants'), s => {
     rawParticipants = s.docs.map(d => ({ uid: d.id, ...d.data() }));
     updateParticipants();
+    loadProfiles(rawParticipants.map(p => p.uid));
   }, () => {}));
 }
 
@@ -403,8 +545,9 @@ function renderRoom() {
   $('roomMenuBtn').textContent = isOwner ? 'Odayı sil' : 'Odadan çık';
   $('roomMenuBtn').className = 'small ' + (isOwner ? 'danger' : 'ghost');
   const names = r.memberNames || {};
-  $('memberList').innerHTML = r.members.map(uid => itemHtml(names[uid] || '?', uid === r.owner ? 'Oda sahibi' : 'Üye',
-    isOwner && uid !== me.uid ? `<button class="ghost small" data-kick="${esc(uid)}">Çıkar</button>` : '')).join('');
+  $('memberList').innerHTML = r.members.map(uid => itemHtml(names[uid] || '?',
+    (uid === r.owner ? 'Oda sahibi' : 'Üye') + (profiles.get(uid)?.bio ? ' · ' + profiles.get(uid).bio : ''),
+    isOwner && uid !== me.uid ? `<button class="ghost small" data-kick="${esc(uid)}">Çıkar</button>` : '', uid)).join('');
   renderInvite();
 }
 
@@ -481,7 +624,7 @@ function renderParticipants() {
   $('tiles').innerHTML = list.map(p => {
     let st = p.uid === me.uid ? 'Sen' : stateText(voice.peers.get(p.uid)?.pc.connectionState);
     if (p.muted) st = '🔇 ' + st;
-    return `<div class="tile" id="tile-${esc(p.uid)}">${avatar(p.name)}<div class="tname">${esc(p.name)}</div><div class="tstate">${esc(st)}</div></div>`;
+    return `<div class="tile" id="tile-${esc(p.uid)}">${avatar(p.name, p.uid)}<div class="tname">${esc(p.name)}</div><div class="tstate">${esc(st)}</div></div>`;
   }).join('');
 }
 
