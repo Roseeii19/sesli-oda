@@ -72,6 +72,12 @@ button.small{padding:8px 12px;font-size:14px}
 .msg.mine{align-self:flex-end;background:var(--grad);color:#fff;border-color:transparent}
 .msg .who{font-size:12px;font-weight:700;color:var(--accent);margin-bottom:2px}
 .msg .t{font-size:11px;opacity:.65;margin-top:2px;text-align:right}
+.tabs.three button{padding:10px 4px;font-size:15px}
+.bar{height:12px;border-radius:6px;background:var(--panel2);border:1px solid var(--line);overflow:hidden;margin:12px 0 6px}
+.bar>div{height:100%;width:0;background:var(--grad);transition:width .4s}
+.item.locked{opacity:.55}
+.lvnum{font-size:38px;font-weight:800;color:var(--accent);line-height:1}
+.admin{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:6px;background:linear-gradient(135deg,#ff4d6d,#ffb020);color:#fff;font-size:10px;font-weight:800;letter-spacing:.04em;vertical-align:middle}
 </style>
 </head>
 <body>
@@ -101,10 +107,10 @@ button.small{padding:8px 12px;font-size:14px}
   <!-- ANA EKRAN -->
   <section id="mainView" class="hidden">
     <div class="top">
-      <div class="row clickable" id="meBox"><span id="meAvatarWrap"></span><div><div class="name" id="meName"></div><div class="meta">Profilini düzenle ›</div></div></div>
+      <div class="row clickable" id="meBox"><span id="meAvatarWrap"></span><div><div class="name" id="meName"></div><div class="meta" id="meMeta">Profilini düzenle ›</div></div></div>
       <button class="ghost small" id="logoutBtn">Çıkış</button>
     </div>
-    <div class="tabs"><button id="tabRooms" class="active">Odalar</button><button id="tabFriends">Arkadaşlar<span id="reqBadge" class="badge hidden"></span></button></div>
+    <div class="tabs three"><button id="tabRooms" class="active">Odalar</button><button id="tabFriends">Arkadaşlar<span id="reqBadge" class="badge hidden"></span></button><button id="tabTasks">Seviye</button></div>
 
     <div id="roomsPane">
       <form id="createRoomForm" class="row"><input id="roomName" placeholder="Yeni oda adı" maxlength="40" required><button type="submit">Oluştur</button></form>
@@ -118,6 +124,20 @@ button.small{padding:8px 12px;font-size:14px}
       <div id="outgoingWrap" class="hidden"><h3>Gönderilen istekler</h3><div id="outgoingList" class="list"></div></div>
       <h3>Arkadaşlarım</h3>
       <div id="friendList" class="list"></div>
+    </div>
+    <div id="tasksPane" class="hidden">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;align-items:flex-end">
+          <div><div class="meta">Seviyen</div><div class="lvnum" id="lvNum">1</div></div>
+          <div class="meta" id="lvText" style="text-align:right"></div>
+        </div>
+        <div class="bar"><div id="lvBar"></div></div>
+        <div class="meta" id="lvNext"></div>
+      </div>
+      <h3>Ödüller</h3>
+      <div id="rewardList" class="list"></div>
+      <h3>Görevler</h3>
+      <div class="empty">Görevler çok yakında burada olacak. 🎯</div>
     </div>
   </section>
 
@@ -188,7 +208,7 @@ button.small{padding:8px 12px;font-size:14px}
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, collection, query, where, onSnapshot, arrayUnion, arrayRemove, serverTimestamp, getDocs, deleteField, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, collection, query, where, onSnapshot, arrayUnion, arrayRemove, serverTimestamp, getDocs, deleteField, orderBy, limit, increment } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyAeCF4B3G5_IHI57REGq8OOQZE5mX95e7c",
@@ -259,7 +279,8 @@ function safeProfile(d) {
     photo: typeof d.photo === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]{1,80000}$/.test(d.photo) ? d.photo : '',
     color: typeof d.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(d.color) ? d.color : '',
     frame: typeof d.frame === 'string' && FRAMES.some(f => f.id === d.frame) ? d.frame : 'none',
-    bio: typeof d.bio === 'string' ? d.bio.slice(0, 60) : ''
+    bio: typeof d.bio === 'string' ? d.bio.slice(0, 60) : '',
+    xp: Number.isFinite(+d.xp) ? Math.max(0, Math.floor(+d.xp)) : 0
   };
 }
 function avatar(name, uid, override) {
@@ -280,8 +301,13 @@ async function loadProfiles(uids) {
   const need = [...new Set((uids || []).filter(Boolean))].filter(u => !profiles.has(u));
   if (!need.length) return;
   await Promise.all(need.map(async u => {
-    try { const s = await getDoc(doc(db, 'users', u)); profiles.set(u, safeProfile(s.exists() ? s.data() : null)); }
-    catch { profiles.set(u, safeProfile(null)); }
+    let admin = false;
+    try { admin = (await getDoc(doc(db, 'admins', u))).exists(); } catch {}
+    let pr;
+    try { const s = await getDoc(doc(db, 'users', u)); pr = safeProfile(s.exists() ? s.data() : null); }
+    catch { pr = safeProfile(null); }
+    pr.admin = admin;
+    profiles.set(u, pr);
   }));
   rerenderAll();
 }
@@ -296,7 +322,7 @@ let toastTimer;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3000); }
 function show(view) { $('loading').classList.add('hidden'); for (const v of ['authView','mainView','roomView','profileView','dmView']) $(v).classList.toggle('hidden', v !== view); }
 function itemHtml(name, meta, actions = '', uid = '') {
-  return `<div class="item">${avatar(name, uid)}<div class="grow"><div class="name">${esc(name)}</div><div class="meta">${esc(meta)}</div></div><div class="row">${actions}</div></div>`;
+  return `<div class="item">${avatar(name, uid)}<div class="grow"><div class="name">${esc(name)}${adminBadge(uid)}</div><div class="meta">${esc(meta)}</div></div><div class="row">${actions}</div></div>`;
 }
 
 const ERR = {
@@ -401,6 +427,9 @@ function enterApp(uid, username) {
   $('meName').textContent = username;
   setMeAvatar();
   loadProfiles([uid]);
+  Promise.all([getDoc(doc(db, 'users', uid)), getDoc(doc(db, 'admins', uid)).catch(() => null)])
+    .then(([sn, ad]) => { myXp = Math.max(0, Math.floor(Number(sn.data()?.xp) || 0)); myAdmin = !!(ad && ad.exists()); })
+    .catch(() => {}).finally(() => { xpReady = true; renderLevel(); rerenderAll(); });
   subs.push(onSnapshot(query(collection(db, 'friendships'), where('members', 'array-contains', uid)), s => {
     friendships = s.docs.map(d => ({ id: d.id, ...d.data() }));
     renderFriends();
@@ -420,10 +449,10 @@ async function cleanupAll() {
   closeRoom();
   closeDm();
   subs.forEach(u => u()); subs = [];
-  friendships = []; rooms = []; me = null;
+  friendships = []; rooms = []; me = null; myXp = 0; pendingXp = 0; xpReady = false; myAdmin = false;
 }
 
-$('logoutBtn').onclick = async () => { await leaveVoice(); closeRoom(); signOut(auth); };
+$('logoutBtn').onclick = async () => { await leaveVoice(); closeRoom(); await flushXp(); signOut(auth); };
 
 /* ---------- profil ---------- */
 let draft = null;
@@ -431,7 +460,7 @@ function setMeAvatar() { if (me) $('meAvatarWrap').innerHTML = avatar(me.usernam
 function drawPreview() { $('profilePreview').innerHTML = avatar(me.username, null, draft); }
 function drawSwatches() {
   const cur = draft.frame || 'none';
-  $('swatches').innerHTML = FRAMES.map(f => `<button type="button" class="sw${f.id === cur ? ' sel' : ''}" style="background:${f.art ? `#fff url(${f.art}) center/100% 100% no-repeat` : (f.css || '#fff')}" data-c="${f.id}" aria-label="${esc(f.name)}" title="${esc(f.name)}">${f.css ? '' : '✕'}</button>`).join('');
+  $('swatches').innerHTML = FRAMES.map(f => `<button type="button" class="sw${f.id === cur ? ' sel' : ''}" style="${isLocked(f.id) ? 'opacity:.4;' : ''}background:${f.art ? `#fff url(${f.art}) center/100% 100% no-repeat` : (f.css || '#fff')}" data-c="${f.id}" aria-label="${esc(f.name)}" title="${esc(f.name)}">${isLocked(f.id) ? '🔒' : (f.css ? '' : '✕')}</button>`).join('');
 }
 function openProfile() {
   draft = { ...(profiles.get(me.uid) || safeProfile(null)) };
@@ -462,6 +491,8 @@ $('profileBack').onclick = () => show('mainView');
 $('swatches').onclick = e => {
   const b = e.target.closest('[data-c]');
   if (!b) return;
+  const need = frameLevel(b.dataset.c);
+  if (isLocked(b.dataset.c)) { toast(`Bu çerçeve için seviye ${need} gerekli`); return; }
   draft.frame = b.dataset.c; drawSwatches(); drawPreview();
 };
 $('photoPick').onclick = () => $('photoFile').click();
@@ -480,9 +511,10 @@ $('profileSave').onclick = async () => {
   btn.disabled = true;
   $('profileErr').textContent = '';
   try {
+    if (isLocked(draft.frame || 'none')) throw { message: `Bu çerçeve için seviye ${frameLevel(draft.frame)} gerekli.` };
     const data = { photo: draft.photo || '', color: draft.color || '', frame: draft.frame || 'none', bio: (draft.bio || '').trim() };
     await setDoc(doc(db, 'users', me.uid), data, { merge: true });
-    profiles.set(me.uid, safeProfile(data));
+    profiles.set(me.uid, { ...safeProfile({ ...data, xp: myXp }), admin: myAdmin });
     rerenderAll();
     toast('Profil kaydedildi');
     show('mainView');
@@ -491,14 +523,15 @@ $('profileSave').onclick = async () => {
 };
 
 /* ---------- ana ekran sekmeleri ---------- */
-function mainTab(roomsTab) {
-  $('tabRooms').classList.toggle('active', roomsTab);
-  $('tabFriends').classList.toggle('active', !roomsTab);
-  $('roomsPane').classList.toggle('hidden', !roomsTab);
-  $('friendsPane').classList.toggle('hidden', roomsTab);
+function mainTab(name) {
+  for (const [t, tab, pane] of [['rooms', 'tabRooms', 'roomsPane'], ['friends', 'tabFriends', 'friendsPane'], ['tasks', 'tabTasks', 'tasksPane']]) {
+    $(tab).classList.toggle('active', t === name);
+    $(pane).classList.toggle('hidden', t !== name);
+  }
 }
-$('tabRooms').onclick = () => mainTab(true);
-$('tabFriends').onclick = () => mainTab(false);
+$('tabRooms').onclick = () => mainTab('rooms');
+$('tabFriends').onclick = () => mainTab('friends');
+$('tabTasks').onclick = () => mainTab('tasks');
 
 /* ---------- odalar ---------- */
 function renderRooms() {
@@ -537,7 +570,7 @@ function renderFriends() {
   $('outgoingList').innerHTML = out.map(f => itemHtml(otherName(f), 'Yanıt bekleniyor',
     `<button class="ghost small" data-act="remove" data-id="${esc(f.id)}">İptal</button>`, otherId(f))).join('');
   $('friendList').innerHTML = acc.length
-    ? acc.map(f => itemHtml(otherName(f), profiles.get(otherId(f))?.bio || 'Arkadaş', `<button class="small" data-act="chat" data-id="${esc(f.id)}">💬</button><button class="ghost small" data-act="unfriend" data-id="${esc(f.id)}">Sil</button>`, otherId(f))).join('')
+    ? acc.map(f => itemHtml(otherName(f), 'Sv.' + levelOfUid(otherId(f)) + ' · ' + (profiles.get(otherId(f))?.bio || 'Arkadaş'), `<button class="small" data-act="chat" data-id="${esc(f.id)}">💬</button><button class="ghost small" data-act="unfriend" data-id="${esc(f.id)}">Sil</button>`, otherId(f))).join('')
     : '<div class="empty">Henüz arkadaşın yok. Kullanıcı adıyla arkadaş ekleyebilirsin.</div>';
 }
 
@@ -623,7 +656,7 @@ function renderRoom() {
   $('roomMenuBtn').className = 'small ' + (isOwner ? 'danger' : 'ghost');
   const names = r.memberNames || {};
   $('memberList').innerHTML = r.members.map(uid => itemHtml(names[uid] || '?',
-    (uid === r.owner ? 'Oda sahibi' : 'Üye') + (profiles.get(uid)?.bio ? ' · ' + profiles.get(uid).bio : ''),
+    'Sv.' + levelOfUid(uid) + ' · ' + (uid === r.owner ? 'Oda sahibi' : 'Üye') + (profiles.get(uid)?.bio ? ' · ' + profiles.get(uid).bio : ''),
     isOwner && uid !== me.uid ? `<button class="ghost small" data-kick="${esc(uid)}">Çıkar</button>` : '', uid)).join('');
   renderInvite();
 }
@@ -681,7 +714,7 @@ function renderChat(el, msgs, showName) {
   const stick = !el.dataset.init || el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   el.dataset.init = '1';
   el.innerHTML = msgs.length
-    ? msgs.map(m => `<div class="msg${m.uid === me.uid ? ' mine' : ''}">${showName && m.uid !== me.uid ? `<div class="who">${esc(m.name)}</div>` : ''}${esc(m.text)}<div class="t">${esc(timeStr(m.ts))}</div></div>`).join('')
+    ? msgs.map(m => `<div class="msg${m.uid === me.uid ? ' mine' : ''}">${showName && m.uid !== me.uid ? `<div class="who">${esc(m.name)}${adminBadge(m.uid)}</div>` : ''}${esc(m.text)}<div class="t">${esc(timeStr(m.ts))}</div></div>`).join('')
     : '<div class="empty">Henüz mesaj yok. İlk mesajı sen yaz 👋</div>';
   if (stick) el.scrollTop = el.scrollHeight;
 }
@@ -716,11 +749,81 @@ function openDm(fid) {
   dmSub = subscribeChat(collection(db, 'friendships', fid, 'messages'), $('dmChat'), false, false);
 }
 function closeDm() { if (dmSub) { dmSub(); dmSub = null; } dmFid = null; }
-$('dmBack').onclick = () => { closeDm(); show('mainView'); mainTab(false); };
+$('dmBack').onclick = () => { closeDm(); show('mainView'); mainTab('friends'); };
 $('dmForm').onsubmit = e => {
   e.preventDefault();
   if (dmFid) sendChat(collection(db, 'friendships', dmFid, 'messages'), $('dmInput'));
 };
+
+/* ---------- seviye sistemi ----------
+   XP = uygulamada geçirilen dakika. Seviye L için gereken toplam dakika: 7,5 × (L−1) × (L+2)
+   (2: 30 dk · 5: 3,5 sa · 10: 13,5 sa · 20: 52 sa · 50: 318 sa) */
+const MAX_LEVEL = 100;
+const xpFor = L => 7.5 * (L - 1) * (L + 2);
+/* Çerçeve kilitleri: hangi çerçeve kaçıncı seviyede açılır (listede olmayan = seviye 1) */
+const FRAME_LEVEL = { football: 5, gaming: 7, sakura: 8, nature: 10 };
+/* Klip süresi basamakları (APK tarafı bunu bir sonraki adımda okuyacak) */
+const CLIP_STEPS = [{ lv: 5, sec: 60 }, { lv: 20, sec: 90 }];
+const frameLevel = id => FRAME_LEVEL[id] || 1;
+const clipSeconds = l => CLIP_STEPS.reduce((s, c) => l >= c.lv ? c.sec : s, 30);
+function levelInfo(xp) {
+  let L = 1;
+  while (L < MAX_LEVEL && xpFor(L + 1) <= xp) L++;
+  const base = xpFor(L), need = L >= MAX_LEVEL ? 0 : xpFor(L + 1) - base;
+  return { level: L, cur: xp - base, need, pct: need ? Math.min(100, (xp - base) / need * 100) : 100 };
+}
+let myXp = 0, pendingXp = 0, xpReady = false, myAdmin = false;
+const adminBadge = uid => ((me && uid === me.uid) ? myAdmin : !!profiles.get(uid)?.admin) ? '<span class="admin">ADMİN</span>' : '';
+const infoOf = xp => levelInfo(xp);
+const fmtMin = m => m < 60 ? `${m} dk` : `${Math.floor(m / 60)} sa ${m % 60} dk`;
+const myLevel = () => myAdmin ? MAX_LEVEL : levelInfo(myXp).level;
+const levelOfUid = uid => (me && uid === me.uid) ? myLevel() : (profiles.get(uid)?.admin ? MAX_LEVEL : levelInfo(profiles.get(uid)?.xp || 0).level);
+function isLocked(frameId) {
+  const saved = profiles.get(me?.uid)?.frame || 'none';
+  return frameLevel(frameId) > myLevel() && frameId !== saved;
+}
+function rewards() {
+  const out = [];
+  [...new Set(Object.values(FRAME_LEVEL))].forEach(lv => out.push({ lv, icon: '🖼️',
+    text: 'Çerçeveler: ' + FRAMES.filter(f => frameLevel(f.id) === lv).map(f => f.name).join(', ') }));
+  CLIP_STEPS.forEach(c => out.push({ lv: c.lv, icon: '🎬', text: `Klip kaydı ${c.sec} saniye` }));
+  return out.sort((a, b) => a.lv - b.lv);
+}
+function renderLevel() {
+  if (!me) return;
+  const L = myAdmin ? { level: MAX_LEVEL, cur: 0, need: 0, pct: 100 } : levelInfo(myXp);
+  $('meName').innerHTML = esc(me.username) + adminBadge(me.uid);
+  window.vizzLevel = L.level;
+  window.vizzClipSeconds = clipSeconds(L.level);
+  $('lvNum').textContent = L.level;
+  $('lvBar').style.width = L.pct + '%';
+  $('lvText').textContent = fmtMin(Math.floor(myXp)) + ' kullandın';
+  $('lvNext').textContent = L.need ? `Sonraki seviyeye ${fmtMin(Math.ceil(L.need - L.cur))} kaldı` : 'En yüksek seviyedesin 🎉';
+  $('meMeta').textContent = `Seviye ${L.level} · Profilini düzenle ›`;
+  $('rewardList').innerHTML = rewards().map(r => {
+    const lock = r.lv > L.level;
+    return `<div class="item${lock ? ' locked' : ''}"><div class="avatar" style="background:var(--grad)">${r.icon}</div><div class="grow"><div class="name">Seviye ${r.lv}</div><div class="meta">${esc(r.text)}</div></div><span>${lock ? '🔒' : '✅'}</span></div>`;
+  }).join('');
+  if (draft && !$('profileView').classList.contains('hidden')) drawSwatches();
+}
+async function flushXp() {
+  if (!me || !pendingXp) return;
+  const n = pendingXp; pendingXp = 0;
+  try { await updateDoc(doc(db, 'users', me.uid), { xp: increment(n) }); }
+  catch { pendingXp += n; }
+}
+/* uygulama açıkken (ya da seste) her dakika 1 XP */
+setInterval(() => {
+  if (!me || !xpReady) return;
+  if (document.visibilityState !== 'visible' && !voice) return;
+  const before = myLevel();
+  myXp++; pendingXp++;
+  const after = myLevel();
+  renderLevel();
+  if (after > before) { toast(`🎉 Seviye ${after} oldun!`); flushXp(); }
+  else if (pendingXp >= 3) flushXp();
+}, 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushXp(); });
 
 /* ---------- katılımcılar ---------- */
 const STALE_MS = 60000;
@@ -749,7 +852,7 @@ function renderParticipants() {
   $('tiles').innerHTML = list.map(p => {
     let st = p.uid === me.uid ? 'Sen' : stateText(voice.peers.get(p.uid)?.pc.connectionState);
     if (p.muted) st = '🔇 ' + st;
-    return `<div class="tile" id="tile-${esc(p.uid)}">${avatar(p.name, p.uid)}<div class="tname">${esc(p.name)}</div><div class="tstate">${esc(st)}</div></div>`;
+    return `<div class="tile" id="tile-${esc(p.uid)}">${avatar(p.name, p.uid)}<div class="tname">${esc(p.name)}${adminBadge(p.uid)}</div><div class="tstate">${esc(st)}</div></div>`;
   }).join('');
 }
 
