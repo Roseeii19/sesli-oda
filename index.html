@@ -861,7 +861,16 @@ function renderParticipants() {
 }
 
 /* ---------- sesli sohbet (WebRTC) ---------- */
-const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun2.l.google.com:19302'] }] };
+const TURN_USER = "4ede9ff86a92adda288f5065";
+const TURN_PASS = "PDoBYB5gKp/LpjF5";
+const ICE = { iceServers: [
+  { urls: 'stun:stun.relay.metered.ca:80' },
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'turn:global.relay.metered.ca:80', username: TURN_USER, credential: TURN_PASS },
+  { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username: TURN_USER, credential: TURN_PASS },
+  { urls: 'turn:global.relay.metered.ca:443', username: TURN_USER, credential: TURN_PASS },
+  { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username: TURN_USER, credential: TURN_PASS }
+] };
 let sigSeq = 0;
 
 $('joinVoiceBtn').onclick = joinVoice;
