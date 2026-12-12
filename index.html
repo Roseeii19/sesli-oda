@@ -67,6 +67,11 @@ button.small{padding:8px 12px;font-size:14px}
 .swatches{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:4px}
 .sw{width:38px;height:38px;border-radius:50%;padding:0;border:3px solid transparent;box-shadow:0 2px 6px rgba(0,0,0,.18);color:var(--muted)}
 .sw.sel{border-color:var(--text)}
+.chat{display:flex;flex-direction:column;gap:6px;height:min(52vh,380px);overflow-y:auto;padding:4px 2px;margin-bottom:10px}
+.msg{max-width:82%;padding:8px 12px;border-radius:14px;background:var(--panel2);border:1px solid var(--line);align-self:flex-start;word-break:break-word;white-space:pre-wrap;font-size:15px}
+.msg.mine{align-self:flex-end;background:var(--grad);color:#fff;border-color:transparent}
+.msg .who{font-size:12px;font-weight:700;color:var(--accent);margin-bottom:2px}
+.msg .t{font-size:11px;opacity:.65;margin-top:2px;text-align:right}
 </style>
 </head>
 <body>
@@ -130,10 +135,25 @@ button.small{padding:8px 12px;font-size:14px}
         <div class="controls"><button class="ghost" id="muteBtn">🎙️ Mikrofon açık</button><button class="danger" id="leaveVoiceBtn">Ayrıl</button></div>
       </div>
     </div>
+    <h3>Oda sohbeti</h3>
+    <div class="card">
+      <div class="chat" id="roomChat"></div>
+      <form class="row" id="roomChatForm"><input id="roomChatInput" placeholder="Mesaj yaz…" maxlength="500" autocomplete="off"><button type="submit">Gönder</button></form>
+    </div>
     <h3>Arkadaş davet et</h3>
     <div class="row"><select id="inviteSelect"></select><button id="inviteBtn">Davet</button></div>
     <h3>Üyeler</h3>
     <div id="memberList" class="list"></div>
+  </section>
+
+  <!-- ÖZEL MESAJ -->
+  <section id="dmView" class="hidden">
+    <button class="back" id="dmBack">‹ Arkadaşlar</button>
+    <div class="row" style="margin-bottom:12px"><span id="dmAvatar"></span><h2 id="dmTitle"></h2></div>
+    <div class="card">
+      <div class="chat" id="dmChat"></div>
+      <form class="row" id="dmForm"><input id="dmInput" placeholder="Mesaj yaz…" maxlength="500" autocomplete="off"><button type="submit">Gönder</button></form>
+    </div>
   </section>
 
   <!-- PROFİL -->
@@ -168,7 +188,7 @@ button.small{padding:8px 12px;font-size:14px}
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, collection, query, where, onSnapshot, arrayUnion, arrayRemove, serverTimestamp, getDocs, deleteField } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, collection, query, where, onSnapshot, arrayUnion, arrayRemove, serverTimestamp, getDocs, deleteField, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyAeCF4B3G5_IHI57REGq8OOQZE5mX95e7c",
@@ -274,7 +294,7 @@ function rerenderAll() {
 }
 let toastTimer;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3000); }
-function show(view) { $('loading').classList.add('hidden'); for (const v of ['authView','mainView','roomView','profileView']) $(v).classList.toggle('hidden', v !== view); }
+function show(view) { $('loading').classList.add('hidden'); for (const v of ['authView','mainView','roomView','profileView','dmView']) $(v).classList.toggle('hidden', v !== view); }
 function itemHtml(name, meta, actions = '', uid = '') {
   return `<div class="item">${avatar(name, uid)}<div class="grow"><div class="name">${esc(name)}</div><div class="meta">${esc(meta)}</div></div><div class="row">${actions}</div></div>`;
 }
@@ -384,6 +404,7 @@ function enterApp(uid, username) {
   subs.push(onSnapshot(query(collection(db, 'friendships'), where('members', 'array-contains', uid)), s => {
     friendships = s.docs.map(d => ({ id: d.id, ...d.data() }));
     renderFriends();
+    if (dmFid && !friendships.some(f => f.id === dmFid && f.status === 'accepted')) { closeDm(); show('mainView'); toast('Bu arkadaşlık artık yok.'); }
     loadProfiles(friendships.map(otherId));
     if (currentRoom) renderInvite();
   }, err => toast(errMsg(err))));
@@ -397,6 +418,7 @@ function enterApp(uid, username) {
 async function cleanupAll() {
   await leaveVoice();
   closeRoom();
+  closeDm();
   subs.forEach(u => u()); subs = [];
   friendships = []; rooms = []; me = null;
 }
@@ -515,13 +537,14 @@ function renderFriends() {
   $('outgoingList').innerHTML = out.map(f => itemHtml(otherName(f), 'Yanıt bekleniyor',
     `<button class="ghost small" data-act="remove" data-id="${esc(f.id)}">İptal</button>`, otherId(f))).join('');
   $('friendList').innerHTML = acc.length
-    ? acc.map(f => itemHtml(otherName(f), profiles.get(otherId(f))?.bio || 'Arkadaş', `<button class="ghost small" data-act="unfriend" data-id="${esc(f.id)}">Sil</button>`, otherId(f))).join('')
+    ? acc.map(f => itemHtml(otherName(f), profiles.get(otherId(f))?.bio || 'Arkadaş', `<button class="small" data-act="chat" data-id="${esc(f.id)}">💬</button><button class="ghost small" data-act="unfriend" data-id="${esc(f.id)}">Sil</button>`, otherId(f))).join('')
     : '<div class="empty">Henüz arkadaşın yok. Kullanıcı adıyla arkadaş ekleyebilirsin.</div>';
 }
 
 $('friendsPane').addEventListener('click', async e => {
   const b = e.target.closest('button[data-act]');
   if (!b) return;
+  if (b.dataset.act === 'chat') { openDm(b.dataset.id); return; }
   const ref = doc(db, 'friendships', b.dataset.id);
   try {
     if (b.dataset.act === 'accept') { await updateDoc(ref, { status: 'accepted' }); toast('Arkadaş eklendi'); }
@@ -584,6 +607,7 @@ function openRoom(id) {
     updateParticipants();
     loadProfiles(rawParticipants.map(p => p.uid));
   }, () => {}));
+  roomSubs.push(subscribeChat(collection(db, 'rooms', id, 'messages'), $('roomChat'), true, true));
 }
 
 function closeRoom() {
@@ -648,6 +672,54 @@ $('roomMenuBtn').onclick = async () => {
 $('backBtn').onclick = async () => {
   if (voice && !confirm('Geri dönersen sesli sohbetten ayrılacaksın. Devam edilsin mi?')) return;
   await leaveVoice(); closeRoom(); show('mainView');
+};
+
+/* ---------- sohbet (oda + özel mesaj) ---------- */
+const MSG_LIMIT = 60;
+const timeStr = ts => new Date(ts || Date.now()).toLocaleTimeString('tr', { hour: '2-digit', minute: '2-digit' });
+function renderChat(el, msgs, showName) {
+  const stick = !el.dataset.init || el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  el.dataset.init = '1';
+  el.innerHTML = msgs.length
+    ? msgs.map(m => `<div class="msg${m.uid === me.uid ? ' mine' : ''}">${showName && m.uid !== me.uid ? `<div class="who">${esc(m.name)}</div>` : ''}${esc(m.text)}<div class="t">${esc(timeStr(m.ts))}</div></div>`).join('')
+    : '<div class="empty">Henüz mesaj yok. İlk mesajı sen yaz 👋</div>';
+  if (stick) el.scrollTop = el.scrollHeight;
+}
+function subscribeChat(col, el, showName, silent) {
+  delete el.dataset.init;
+  el.innerHTML = '';
+  return onSnapshot(query(col, orderBy('ts', 'desc'), limit(MSG_LIMIT)), s => {
+    renderChat(el, s.docs.map(d => d.data()).reverse(), showName);
+  }, err => { if (!silent) toast(errMsg(err)); });
+}
+async function sendChat(col, input) {
+  const text = input.value.trim().slice(0, 500);
+  if (!text) return;
+  input.value = '';
+  try { await addDoc(col, { uid: me.uid, name: me.username, text, ts: Date.now() }); }
+  catch (err) { input.value = text; toast(errMsg(err)); }
+}
+$('roomChatForm').onsubmit = e => {
+  e.preventDefault();
+  if (currentRoom) sendChat(collection(db, 'rooms', currentRoom.id, 'messages'), $('roomChatInput'));
+};
+
+let dmSub = null, dmFid = null;
+function openDm(fid) {
+  const f = friendships.find(x => x.id === fid && x.status === 'accepted');
+  if (!f) return;
+  closeDm();
+  dmFid = fid;
+  $('dmTitle').textContent = otherName(f);
+  $('dmAvatar').innerHTML = avatar(otherName(f), otherId(f));
+  show('dmView');
+  dmSub = subscribeChat(collection(db, 'friendships', fid, 'messages'), $('dmChat'), false, false);
+}
+function closeDm() { if (dmSub) { dmSub(); dmSub = null; } dmFid = null; }
+$('dmBack').onclick = () => { closeDm(); show('mainView'); mainTab(false); };
+$('dmForm').onsubmit = e => {
+  e.preventDefault();
+  if (dmFid) sendChat(collection(db, 'friendships', dmFid, 'messages'), $('dmInput'));
 };
 
 /* ---------- katılımcılar ---------- */
