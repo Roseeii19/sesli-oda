@@ -393,4 +393,324 @@ function openRoom(id) {
 
 function closeRoom() {
   roomSubs.forEach(u => u()); roomSubs = [];
-  currentRoom = null; rawParticipants = []; partic
+  currentRoom = null; rawParticipants = []; participants = [];
+}
+
+function renderRoom() {
+  const r = currentRoom.data;
+  const isOwner = r.owner === me.uid;
+  $('roomTitle').textContent = r.name;
+  $('roomMenuBtn').textContent = isOwner ? 'Odayı sil' : 'Odadan çık';
+  $('roomMenuBtn').className = 'small ' + (isOwner ? 'danger' : 'ghost');
+  const names = r.memberNames || {};
+  $('memberList').innerHTML = r.members.map(uid => itemHtml(names[uid] || '?', uid === r.owner ? 'Oda sahibi' : 'Üye',
+    isOwner && uid !== me.uid ? `<button class="ghost small" data-kick="${esc(uid)}">Çıkar</button>` : '')).join('');
+  renderInvite();
+}
+
+function renderInvite() {
+  if (!currentRoom?.data) return;
+  const list = friendships.filter(f => f.status === 'accepted' && !currentRoom.data.members.includes(otherId(f)));
+  $('inviteSelect').innerHTML = list.length
+    ? list.map(f => `<option value="${esc(otherId(f))}">${esc(otherName(f))}</option>`).join('')
+    : '<option value="">Davet edilecek arkadaş yok</option>';
+  $('inviteBtn').disabled = !list.length;
+}
+
+$('inviteBtn').onclick = async () => {
+  const uid = $('inviteSelect').value;
+  if (!uid || !currentRoom) return;
+  const f = friendships.find(x => otherId(x) === uid);
+  try {
+    await updateDoc(doc(db, 'rooms', currentRoom.id), { members: arrayUnion(uid), [`memberNames.${uid}`]: otherName(f) });
+    toast('Davet edildi, oda artık onun listesinde görünüyor.');
+  } catch (err) { toast(errMsg(err)); }
+};
+
+$('memberList').onclick = async e => {
+  const b = e.target.closest('[data-kick]');
+  if (!b || !confirm('Bu üye odadan çıkarılsın mı?')) return;
+  const uid = b.dataset.kick;
+  try { await updateDoc(doc(db, 'rooms', currentRoom.id), { members: arrayRemove(uid), [`memberNames.${uid}`]: deleteField() }); }
+  catch (err) { toast(errMsg(err)); }
+};
+
+$('roomMenuBtn').onclick = async () => {
+  const r = currentRoom.data, id = currentRoom.id;
+  if (r.owner === me.uid) {
+    if (!confirm('Oda herkes için silinsin mi?')) return;
+    await leaveVoice(); closeRoom(); show('mainView');
+    try { await deleteDoc(doc(db, 'rooms', id)); } catch (err) { toast(errMsg(err)); }
+  } else {
+    if (!confirm('Odadan çıkmak istiyor musun?')) return;
+    await leaveVoice(); closeRoom(); show('mainView');
+    try { await updateDoc(doc(db, 'rooms', id), { members: arrayRemove(me.uid), [`memberNames.${me.uid}`]: deleteField() }); }
+    catch (err) { toast(errMsg(err)); }
+  }
+};
+
+$('backBtn').onclick = async () => {
+  if (voice && !confirm('Geri dönersen sesli sohbetten ayrılacaksın. Devam edilsin mi?')) return;
+  await leaveVoice(); closeRoom(); show('mainView');
+};
+
+/* ---------- katılımcılar ---------- */
+const STALE_MS = 60000;
+function updateParticipants() {
+  const now = Date.now();
+  participants = rawParticipants.filter(p => now - (p.lastSeen || 0) < STALE_MS);
+  if (voice) syncPeers();
+  renderParticipants();
+}
+setInterval(() => { if (currentRoom) updateParticipants(); }, 5000);
+
+function stateText(s) {
+  return { connected: 'Bağlı', connecting: 'Bağlanıyor…', new: 'Bağlanıyor…', disconnected: 'Bağlantı zayıf', failed: 'Bağlanamadı', closed: 'Kapandı' }[s] || 'Bağlanıyor…';
+}
+
+function renderParticipants() {
+  if (!voice) {
+    $('liveInfo').textContent = participants.length
+      ? `Şu an seste: ${participants.map(p => p.name).join(', ')}`
+      : 'Şu an seste kimse yok.';
+    return;
+  }
+  const list = participants.filter(p => p.uid !== me.uid)
+    .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'tr'));
+  list.unshift({ uid: me.uid, name: me.username, muted: voice.muted });
+  $('tiles').innerHTML = list.map(p => {
+    let st = p.uid === me.uid ? 'Sen' : stateText(voice.peers.get(p.uid)?.pc.connectionState);
+    if (p.muted) st = '🔇 ' + st;
+    return `<div class="tile" id="tile-${esc(p.uid)}">${avatar(p.name)}<div class="tname">${esc(p.name)}</div><div class="tstate">${esc(st)}</div></div>`;
+  }).join('');
+}
+
+/* ---------- sesli sohbet (WebRTC) ---------- */
+const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun2.l.google.com:19302'] }] };
+let sigSeq = 0;
+
+$('joinVoiceBtn').onclick = joinVoice;
+async function joinVoice() {
+  if (voice || !currentRoom) return;
+  const roomId = currentRoom.id;
+  $('joinVoiceBtn').disabled = true;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+  } catch (err) {
+    $('joinVoiceBtn').disabled = false;
+    toast('Mikrofon izni verilmedi. Tarayıcı ayarlarından bu siteye mikrofon izni ver.');
+    return;
+  }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  voice = {
+    roomId, stream, muted: false,
+    session: Math.random().toString(36).slice(2, 10),
+    peers: new Map(), early: new Map(), meters: new Map(), subs: [],
+    queue: Promise.resolve(),
+    ac: AC ? new AC() : null
+  };
+  try {
+    const sigCol = collection(db, 'rooms', roomId, 'signals');
+    const old = await getDocs(query(sigCol, where('to', '==', me.uid)));
+    await Promise.all(old.docs.map(d => deleteDoc(d.ref).catch(() => {})));
+    await setDoc(doc(db, 'rooms', roomId, 'participants', me.uid), { name: me.username, session: voice.session, muted: false, lastSeen: Date.now() });
+    voice.heartbeat = setInterval(() => {
+      updateDoc(doc(db, 'rooms', roomId, 'participants', me.uid), { lastSeen: Date.now() }).catch(() => {});
+    }, 15000);
+    voice.subs.push(onSnapshot(query(sigCol, where('to', '==', me.uid)), s => {
+      const items = s.docChanges().filter(c => c.type === 'added')
+        .map(c => ({ ref: c.doc.ref, ...c.doc.data() }))
+        .sort((a, b) => (a.ts - b.ts) || (a.seq - b.seq));
+      for (const it of items) {
+        deleteDoc(it.ref).catch(() => {});
+        if (voice) voice.queue = voice.queue.then(() => handleSignal(it)).catch(e => console.warn(e));
+      }
+    }, () => {}));
+    addMeter(me.uid, stream);
+  } catch (err) {
+    toast(errMsg(err));
+    await leaveVoice();
+    $('joinVoiceBtn').disabled = false;
+    return;
+  }
+  $('joinVoiceBtn').disabled = false;
+  $('voiceIdle').classList.add('hidden');
+  $('voiceActive').classList.remove('hidden');
+  updateMuteBtn();
+  updateParticipants();
+}
+
+function syncPeers() {
+  const alive = new Map(participants.filter(p => p.uid !== me.uid).map(p => [p.uid, p]));
+  for (const [uid, peer] of [...voice.peers]) {
+    const p = alive.get(uid);
+    if (p ? p.session !== peer.session : Date.now() - peer.created > 15000) closePeer(uid);
+  }
+  for (const [uid, p] of alive) {
+    if (!voice.peers.has(uid) && me.uid < uid) startPeer(uid, p.session, true);
+  }
+}
+
+function startPeer(uid, session, initiator) {
+  const pc = new RTCPeerConnection(ICE);
+  const peer = { pc, session, initiator, remoteSet: false, pending: [], created: Date.now(), audio: null, restarts: 0 };
+  voice.peers.set(uid, peer);
+  voice.stream.getTracks().forEach(t => pc.addTrack(t, voice.stream));
+  pc.onicecandidate = e => { if (e.candidate) sendSignal(uid, session, 'candidate', e.candidate.toJSON()); };
+  pc.ontrack = e => {
+    if (!peer.audio) {
+      peer.audio = document.createElement('audio');
+      peer.audio.autoplay = true;
+      peer.audio.playsInline = true;
+      $('audios').appendChild(peer.audio);
+    }
+    peer.audio.srcObject = e.streams[0];
+    peer.audio.play().catch(() => toast('Sesi duymak için ekrana bir kez dokun.'));
+    addMeter(uid, e.streams[0]);
+  };
+  pc.onconnectionstatechange = () => {
+    renderParticipants();
+    if (pc.connectionState === 'failed' && initiator && voice?.peers.get(uid) === peer && peer.restarts < 2) {
+      peer.restarts++;
+      makeOffer(uid, peer, true);
+    }
+  };
+  const key = uid + '|' + session;
+  if (voice.early.has(key)) { peer.pending.push(...voice.early.get(key)); voice.early.delete(key); }
+  if (initiator) makeOffer(uid, peer, false);
+  renderParticipants();
+  return peer;
+}
+
+async function makeOffer(uid, peer, iceRestart) {
+  try {
+    const offer = await peer.pc.createOffer({ iceRestart });
+    await peer.pc.setLocalDescription(offer);
+    await sendSignal(uid, peer.session, 'offer', { type: offer.type, sdp: offer.sdp });
+  } catch (e) { console.warn(e); }
+}
+
+function sendSignal(to, toSession, type, data) {
+  if (!voice) return;
+  return addDoc(collection(db, 'rooms', voice.roomId, 'signals'), {
+    from: me.uid, to, fromSession: voice.session, toSession, type, data, ts: Date.now(), seq: ++sigSeq
+  }).catch(e => console.warn(e));
+}
+
+async function handleSignal(s) {
+  if (!voice || s.toSession !== voice.session) return;
+  let peer = voice.peers.get(s.from);
+  if (s.type === 'offer') {
+    if (peer && peer.session !== s.fromSession) { closePeer(s.from); peer = null; }
+    if (!peer) peer = startPeer(s.from, s.fromSession, false);
+    await peer.pc.setRemoteDescription(s.data);
+    peer.remoteSet = true;
+    await flush(peer);
+    const ans = await peer.pc.createAnswer();
+    await peer.pc.setLocalDescription(ans);
+    await sendSignal(s.from, s.fromSession, 'answer', { type: ans.type, sdp: ans.sdp });
+  } else if (s.type === 'answer') {
+    if (!peer || peer.session !== s.fromSession || peer.pc.signalingState !== 'have-local-offer') return;
+    await peer.pc.setRemoteDescription(s.data);
+    peer.remoteSet = true;
+    await flush(peer);
+  } else if (s.type === 'candidate') {
+    if (peer && peer.session === s.fromSession) {
+      if (peer.remoteSet) await peer.pc.addIceCandidate(s.data).catch(() => {});
+      else peer.pending.push(s.data);
+    } else {
+      const key = s.from + '|' + s.fromSession;
+      if (!voice.early.has(key)) voice.early.set(key, []);
+      voice.early.get(key).push(s.data);
+    }
+  }
+}
+
+async function flush(peer) {
+  const list = peer.pending; peer.pending = [];
+  for (const c of list) await peer.pc.addIceCandidate(c).catch(() => {});
+}
+
+function closePeer(uid) {
+  const peer = voice?.peers.get(uid);
+  if (!peer) return;
+  try { peer.pc.close(); } catch {}
+  if (peer.audio) { peer.audio.srcObject = null; peer.audio.remove(); }
+  removeMeter(uid);
+  voice.peers.delete(uid);
+}
+
+async function leaveVoice() {
+  if (!voice) return;
+  const v = voice;
+  voice = null;
+  clearInterval(v.heartbeat);
+  v.subs.forEach(u => u());
+  for (const peer of v.peers.values()) {
+    try { peer.pc.close(); } catch {}
+    if (peer.audio) { peer.audio.srcObject = null; peer.audio.remove(); }
+  }
+  v.stream.getTracks().forEach(t => t.stop());
+  v.meters.forEach(m => { try { m.src.disconnect(); } catch {} });
+  v.ac?.close().catch(() => {});
+  $('voiceIdle').classList.remove('hidden');
+  $('voiceActive').classList.add('hidden');
+  if (me) { try { await deleteDoc(doc(db, 'rooms', v.roomId, 'participants', me.uid)); } catch {} }
+  renderParticipants();
+}
+$('leaveVoiceBtn').onclick = leaveVoice;
+
+$('muteBtn').onclick = () => {
+  if (!voice) return;
+  voice.muted = !voice.muted;
+  voice.stream.getAudioTracks().forEach(t => t.enabled = !voice.muted);
+  updateMuteBtn();
+  renderParticipants();
+  updateDoc(doc(db, 'rooms', voice.roomId, 'participants', me.uid), { muted: voice.muted }).catch(() => {});
+};
+function updateMuteBtn() {
+  $('muteBtn').textContent = voice?.muted ? '🔇 Mikrofon kapalı' : '🎙️ Mikrofon açık';
+  $('muteBtn').className = voice?.muted ? 'warn' : 'ghost';
+}
+
+/* ---------- konuşma göstergesi ---------- */
+function addMeter(uid, stream) {
+  if (!voice?.ac) return;
+  removeMeter(uid);
+  try {
+    const src = voice.ac.createMediaStreamSource(stream);
+    const an = voice.ac.createAnalyser();
+    an.fftSize = 512;
+    src.connect(an);
+    voice.meters.set(uid, { src, an, buf: new Uint8Array(an.fftSize) });
+  } catch {}
+}
+function removeMeter(uid) {
+  const m = voice?.meters.get(uid);
+  if (m) { try { m.src.disconnect(); } catch {} voice.meters.delete(uid); }
+}
+setInterval(() => {
+  if (!voice) return;
+  for (const [uid, m] of voice.meters) {
+    m.an.getByteTimeDomainData(m.buf);
+    let sum = 0;
+    for (const v of m.buf) { const x = (v - 128) / 128; sum += x * x; }
+    const rms = Math.sqrt(sum / m.buf.length);
+    const muted = uid === me.uid ? voice.muted : false;
+    document.getElementById('tile-' + uid)?.classList.toggle('speaking', !muted && rms > 0.04);
+  }
+}, 150);
+
+/* mobil tarayıcılar sesi başlatmak için dokunma isteyebilir */
+document.addEventListener('click', () => {
+  if (!voice) return;
+  voice.ac?.resume?.();
+  voice.peers.forEach(p => p.audio?.play().catch(() => {}));
+});
+window.addEventListener('pagehide', () => {
+  if (voice && me) deleteDoc(doc(db, 'rooms', voice.roomId, 'participants', me.uid)).catch(() => {});
+});
+</script>
+</body>
+</html>
