@@ -92,6 +92,9 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:var(--a
 .faq summary{font-weight:600;cursor:pointer}
 .faq p{margin:8px 0 0;color:var(--muted);font-size:14px}
 .stack{display:flex;flex-direction:column;gap:10px}
+.bot{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:6px;background:var(--grad);color:#fff;font-size:10px;font-weight:800;letter-spacing:.04em;vertical-align:middle}
+#mainView>.top{margin-bottom:22px;padding-bottom:6px}
+#createRoomForm{margin-top:4px}
 </style>
 </head>
 <body>
@@ -132,6 +135,7 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:var(--a
 
     <div id="friendsPane" class="hidden">
       <form id="addFriendForm" class="row"><input id="friendName" placeholder="Kullanıcı adı ile ekle" required autocapitalize="off"><button type="submit">Ekle</button></form>
+      <div class="item clickable" id="supportBot" style="margin-top:14px"><div class="avatar" style="background:var(--grad);font-size:20px">🤖</div><div class="grow"><div class="name">Vızz Destek <span class="bot">BOT</span></div><div class="meta" id="supportBotMeta">Sorunu yaz, yöneticiler yanıtlasın</div></div><span id="supportBotBadge" class="badge hidden" style="margin:0"></span></div>
       <div id="incomingWrap" class="hidden"><h3>Gelen istekler</h3><div id="incomingList" class="list"></div></div>
       <div id="outgoingWrap" class="hidden"><h3>Gönderilen istekler</h3><div id="outgoingList" class="list"></div></div>
       <h3>Arkadaşlarım</h3>
@@ -169,18 +173,14 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:var(--a
         <label class="opt"><span>Otomatik ses seviyesi</span><input type="checkbox" id="setAgc"></label>
         <label style="margin-top:14px">Gelen ses seviyesi: <b id="setVolVal"></b></label>
         <input type="range" id="setVol" min="0" max="100" step="5">
-        <div class="meta" style="margin-top:6px">Mikrofon ayarları bir sonraki odaya girişte geçerli olur.</div>
+        <div class="meta" style="margin-top:6px">Mikrofon ayarları odadayken anında uygulanır. Telefon desteklemezse bir sonraki girişte geçerli olur.</div>
       </div>
 
       <div id="clipSetBox" class="hidden">
         <h3>Klip kalitesi</h3>
         <div class="card">
-          <select id="setQ">
-            <option value="0">Performans · 720p 30 fps (oyunu yormaz)</option>
-            <option value="1">Dengeli · 1080p 30 fps</option>
-            <option value="2">Yüksek · 1080p 60 fps (kasabilir)</option>
-          </select>
-          <div class="meta" style="margin-top:8px">Yeni bir klip kaydı başlattığında geçerli olur. Oyunda kasma olursa Performans'a geç.</div>
+          <select id="setQ"></select>
+          <div class="meta" style="margin-top:8px" id="setQNote"></div>
         </div>
       </div>
 
@@ -190,6 +190,10 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:var(--a
         <details class="faq"><summary>Klip kaydı oyunu kasıyor</summary><p>Ayarlar'dan Klip kalitesini Performans'a al ve kaydı yeniden başlat.</p></details>
         <details class="faq"><summary>Arkadaş nasıl eklerim?</summary><p>Arkadaşlar sekmesinde kullanıcı adını yaz. Karşı taraf isteği kabul edince onu odalara davet edebilirsin.</p></details>
         <details class="faq"><summary>Seviye nasıl artar?</summary><p>Uygulamada geçirdiğin süre seviyeni artırır. Yeni seviyeler profil çerçevelerini ve daha uzun klip süresini açar.</p></details>
+        <div style="margin-top:14px">
+          <div class="meta" style="margin-bottom:8px">Cevabı burada bulamadın mı? Sorunu yöneticilere sor, yanıtı Arkadaşlar sekmesindeki Vızz Destek'ten görürsün.</div>
+          <button id="askBtn" type="button" style="width:100%">💬 Soru sor <span id="askBadge" class="badge hidden"></span></button>
+        </div>
         <div class="stack" style="margin-top:14px">
           <button class="ghost" id="diagBtn" type="button">📋 Bilgilerimi kopyala</button>
           <button class="ghost hidden" id="supportMail" type="button">✉️ Bize yaz</button>
@@ -239,6 +243,13 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:var(--a
       <div class="chat" id="dmChat"></div>
       <form class="row" id="dmForm"><input id="dmInput" placeholder="Mesaj yaz…" maxlength="500" autocomplete="off"><button type="submit">Gönder</button></form>
     </div>
+  </section>
+
+  <!-- DESTEK KUTUSU (sadece admin) -->
+  <section id="supportInboxView" class="hidden">
+    <button class="back" id="inboxBack">‹ Arkadaşlar</button>
+    <h2>Destek kutusu</h2>
+    <div id="inboxList" class="list" style="margin-top:14px"></div>
   </section>
 
   <!-- PROFİL -->
@@ -384,7 +395,7 @@ function rerenderAll() {
 }
 let toastTimer;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3000); }
-function show(view) { $('loading').classList.add('hidden'); for (const v of ['authView','mainView','roomView','profileView','dmView']) $(v).classList.toggle('hidden', v !== view); }
+function show(view) { $('loading').classList.add('hidden'); for (const v of ['authView','mainView','roomView','profileView','dmView','supportInboxView']) $(v).classList.toggle('hidden', v !== view); }
 function itemHtml(name, meta, actions = '', uid = '') {
   return `<div class="item">${avatar(name, uid)}<div class="grow"><div class="name">${esc(name)}${adminBadge(uid)}</div><div class="meta">${esc(meta)}</div></div><div class="row">${actions}</div></div>`;
 }
@@ -411,6 +422,7 @@ let subs = [];
 let roomSubs = [];
 let friendships = [];
 let rooms = [];
+let mySupport = null, supportThreads = [], dmMode = 'friend', dmSupportUid = null;
 let currentRoom = null;
 let rawParticipants = [];
 let participants = [];
@@ -506,6 +518,19 @@ function enterApp(uid, username) {
     rooms = s.docs.map(d => ({ id: d.id, ...d.data() }));
     renderRooms();
   }, err => toast(errMsg(err))));
+  if (myAdmin) {
+    subs.push(onSnapshot(query(collection(db, 'support'), orderBy('lastTs', 'desc'), limit(50)), s => {
+      supportThreads = s.docs.map(d => ({ id: d.id, ...d.data() }));
+      loadProfiles(supportThreads.map(t => t.id));
+      renderFriends(); renderInbox();
+    }, () => {}));
+  } else {
+    subs.push(onSnapshot(doc(db, 'support', uid), s => {
+      mySupport = s.exists() ? s.data() : null;
+      renderFriends();
+      if (dmMode === 'support' && dmSupportUid === uid && mySupport && mySupport.unreadUser) updateDoc(doc(db, 'support', uid), { unreadUser: false }).catch(() => {});
+    }, () => {}));
+  }
   show('mainView');
 }
 
@@ -514,7 +539,7 @@ async function cleanupAll() {
   closeRoom();
   closeDm();
   subs.forEach(u => u()); subs = [];
-  friendships = []; rooms = []; me = null; myXp = 0; pendingXp = 0; xpReady = false; myAdmin = false;
+  mySupport = null; supportThreads = []; friendships = []; rooms = []; me = null; myXp = 0; pendingXp = 0; xpReady = false; myAdmin = false;
 }
 
 $('logoutBtn').onclick = async () => { await leaveVoice(); closeRoom(); await flushXp(); signOut(auth); };
@@ -607,14 +632,50 @@ document.addEventListener('focusout', () => $('bottomNav').classList.remove('kb'
 /* ---------- ayarlar ---------- */
 const SUPPORT_EMAIL = ''; // destek e-posta adresini buraya yaz, "Bize yaz" düğmesi görünür
 const IS_APP = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const Q_LABELS = [
+  '720p · 30 fps (Performans)',
+  '720p · 60 fps',
+  '1080p · 30 fps (Dengeli)',
+  '1080p · 60 fps (kasabilir)',
+  '2K · 60 fps (kasabilir)',
+  '4K · 30 fps (çok yorar)'
+];
 const prefs = (() => {
   let p = {};
   try { p = JSON.parse(localStorage.getItem('vizzPrefs') || '{}') || {}; } catch {}
-  const v = Number(p.vol), q = Number(p.q);
-  return { ns: p.ns !== false, ec: p.ec !== false, agc: p.agc !== false, vol: Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 100, q: [0, 1, 2].includes(q) ? q : 0 };
+  const v = Number(p.vol);
+  let q = Number(p.q);
+  if (p.qv !== 2) q = [0, 2, 3][q] ?? 0; // eski 3 seviyeyi yeni listeye taşı
+  q = Number.isInteger(q) && q >= 0 && q < Q_LABELS.length ? q : 0;
+  return { ns: p.ns !== false, ec: p.ec !== false, agc: p.agc !== false, vol: Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 100, q, qv: 2 };
 })();
 function savePrefs() { try { localStorage.setItem('vizzPrefs', JSON.stringify(prefs)); } catch {} window.vizzClipQ = prefs.q; }
 window.vizzClipQ = prefs.q;
+function applyMic() {
+  if (!voice || !voice.stream) return;
+  voice.stream.getAudioTracks().forEach(t => t.applyConstraints({ echoCancellation: prefs.ec, noiseSuppression: prefs.ns, autoGainControl: prefs.agc }).catch(() => {}));
+}
+let qSupported = null;
+function clipCall(method, args) {
+  const C = window.Capacitor;
+  try { if (C && C.Plugins && C.Plugins.ClipRecorder && C.Plugins.ClipRecorder[method]) return C.Plugins.ClipRecorder[method](args || {}); } catch {}
+  try { const pl = C && C.registerPlugin && C.registerPlugin('ClipRecorder'); if (pl && pl[method]) return pl[method](args || {}); } catch {}
+  return Promise.reject(new Error('Klip eklentisi yok'));
+}
+async function loadClipCaps() {
+  if (!IS_APP || qSupported) return;
+  try { const r = await clipCall('caps'); if (r && Array.isArray(r.supported)) qSupported = r.supported; } catch {}
+}
+function fillQuality() {
+  const sup = qSupported;
+  $('setQ').innerHTML = Q_LABELS.map((l, i) => (!sup || sup[i] || i === 0 || i === prefs.q) ? `<option value="${i}">${l}</option>` : '').join('');
+  $('setQ').value = String(prefs.q);
+  let note = prefs.q >= 4
+    ? 'Yüksek çözünürlükte kayıt belleğe sığmadığı için klip süresi kısalabilir (2K ≈ 70 sn, 4K ≈ 50 sn). Oyunda kasma olursa daha düşük seçeneğe geç.'
+    : "Yeni bir klip kaydı başlattığında geçerli olur. Oyunda kasma olursa 720p 30 fps'e geç.";
+  if (sup) note += ' Telefonun desteklemediği seçenekler gösterilmiyor.';
+  $('setQNote').textContent = note;
+}
 function applyVol() { document.querySelectorAll('#audios audio').forEach(a => { a.volume = prefs.vol / 100; }); }
 function renderSettings() {
   if (!me) return;
@@ -623,16 +684,17 @@ function renderSettings() {
   $('setEmail').textContent = (auth.currentUser && auth.currentUser.email) || '';
   $('setNs').checked = prefs.ns; $('setEc').checked = prefs.ec; $('setAgc').checked = prefs.agc;
   $('setVol').value = prefs.vol; $('setVolVal').textContent = prefs.vol + '%';
-  $('setQ').value = String(prefs.q);
+  fillQuality();
+  loadClipCaps().then(fillQuality);
   $('clipSetBox').classList.toggle('hidden', !IS_APP);
   $('supportMail').classList.toggle('hidden', !SUPPORT_EMAIL);
 }
-$('setNs').onchange = () => { prefs.ns = $('setNs').checked; savePrefs(); };
-$('setEc').onchange = () => { prefs.ec = $('setEc').checked; savePrefs(); };
-$('setAgc').onchange = () => { prefs.agc = $('setAgc').checked; savePrefs(); };
+$('setNs').onchange = () => { prefs.ns = $('setNs').checked; savePrefs(); applyMic(); };
+$('setEc').onchange = () => { prefs.ec = $('setEc').checked; savePrefs(); applyMic(); };
+$('setAgc').onchange = () => { prefs.agc = $('setAgc').checked; savePrefs(); applyMic(); };
 $('setVol').oninput = () => { prefs.vol = Number($('setVol').value); $('setVolVal').textContent = prefs.vol + '%'; applyVol(); };
 $('setVol').onchange = savePrefs;
-$('setQ').onchange = () => { prefs.q = Number($('setQ').value); savePrefs(); toast('Klip kalitesi kaydedildi'); };
+$('setQ').onchange = () => { prefs.q = Number($('setQ').value); savePrefs(); fillQuality(); toast('Klip kalitesi kaydedildi'); };
 $('setProfileBtn').onclick = () => openProfile();
 $('pwResetBtn').onclick = async () => {
   const email = auth.currentUser && auth.currentUser.email;
@@ -675,8 +737,10 @@ function renderFriends() {
   const inc = friendships.filter(f => f.status === 'pending' && f.requester !== me.uid);
   const out = friendships.filter(f => f.status === 'pending' && f.requester === me.uid);
   const acc = friendships.filter(f => f.status === 'accepted').sort((a, b) => otherName(a).localeCompare(otherName(b), 'tr'));
-  $('reqBadge').textContent = inc.length;
-  $('reqBadge').classList.toggle('hidden', !inc.length);
+  const badgeN = inc.length + supportBadgeCount();
+  $('reqBadge').textContent = badgeN;
+  $('reqBadge').classList.toggle('hidden', !badgeN);
+  renderSupportBot();
   $('incomingWrap').classList.toggle('hidden', !inc.length);
   $('outgoingWrap').classList.toggle('hidden', !out.length);
   $('incomingList').innerHTML = inc.map(f => itemHtml(otherName(f), 'Arkadaşlık isteği gönderdi',
@@ -829,14 +893,14 @@ function renderChat(el, msgs, showName) {
   el.dataset.init = '1';
   el.innerHTML = msgs.length
     ? msgs.map(m => `<div class="msg${m.uid === me.uid ? ' mine' : ''}">${showName && m.uid !== me.uid ? `<div class="who">${esc(m.name)}${adminBadge(m.uid)}</div>` : ''}${esc(m.text)}<div class="t">${esc(timeStr(m.ts))}</div></div>`).join('')
-    : '<div class="empty">Henüz mesaj yok. İlk mesajı sen yaz 👋</div>';
+    : '<div class="empty">' + esc(el.dataset.empty || 'Henüz mesaj yok. İlk mesajı sen yaz 👋') + '</div>';
   if (stick) el.scrollTop = el.scrollHeight;
 }
-function subscribeChat(col, el, showName, silent) {
+function subscribeChat(col, el, showName, silent, map) {
   delete el.dataset.init;
   el.innerHTML = '';
   return onSnapshot(query(col, orderBy('ts', 'desc'), limit(MSG_LIMIT)), s => {
-    renderChat(el, s.docs.map(d => d.data()).reverse(), showName);
+    renderChat(el, s.docs.map(d => d.data()).reverse().map(map || (m => m)), showName);
   }, err => { if (!silent) toast(errMsg(err)); });
 }
 async function sendChat(col, input) {
@@ -857,17 +921,79 @@ function openDm(fid) {
   if (!f) return;
   closeDm();
   dmFid = fid;
+  dmMode = 'friend';
+  delete $('dmChat').dataset.empty;
   $('dmTitle').textContent = otherName(f);
   $('dmAvatar').innerHTML = avatar(otherName(f), otherId(f));
   show('dmView');
   dmSub = subscribeChat(collection(db, 'friendships', fid, 'messages'), $('dmChat'), false, false);
 }
-function closeDm() { if (dmSub) { dmSub(); dmSub = null; } dmFid = null; }
-$('dmBack').onclick = () => { closeDm(); show('mainView'); mainTab('friends'); };
+function closeDm() { if (dmSub) { dmSub(); dmSub = null; } dmFid = null; dmSupportUid = null; dmMode = 'friend'; }
+$('dmBack').onclick = () => {
+  const adminThread = dmMode === 'support' && dmSupportUid && dmSupportUid !== me.uid;
+  closeDm();
+  if (adminThread) { renderInbox(); show('supportInboxView'); return; }
+  show('mainView'); mainTab('friends');
+};
 $('dmForm').onsubmit = e => {
   e.preventDefault();
-  if (dmFid) sendChat(collection(db, 'friendships', dmFid, 'messages'), $('dmInput'));
+  if (dmMode === 'support' && dmSupportUid) sendSupport(dmSupportUid, $('dmInput'));
+  else if (dmFid) sendChat(collection(db, 'friendships', dmFid, 'messages'), $('dmInput'));
 };
+
+/* ---------- destek botu (kullanıcı sorar, admin yanıtlar) ---------- */
+function supportBadgeCount() {
+  return myAdmin ? supportThreads.filter(t => t.needsReply).length : (mySupport && mySupport.unreadUser ? 1 : 0);
+}
+function renderSupportBot() {
+  const n = supportBadgeCount();
+  $('supportBotBadge').textContent = n;
+  $('supportBotBadge').classList.toggle('hidden', !n);
+  $('askBadge').textContent = n;
+  $('askBadge').classList.toggle('hidden', !n);
+  $('supportBotMeta').textContent = myAdmin ? (n ? n + ' soru yanıt bekliyor' : 'Gelen sorular') : (n ? 'Yeni yanıtın var' : 'Sorunu yaz, yöneticiler yanıtlasın');
+}
+function renderInbox() {
+  $('inboxList').innerHTML = supportThreads.length
+    ? supportThreads.map(t => `<div class="item clickable" data-uid="${esc(t.id)}">${avatar(t.username || '?', t.id)}<div class="grow"><div class="name">${esc(t.username || 'Kullanıcı')}</div><div class="meta">${esc((t.lastFrom === 'admin' ? 'Sen: ' : '') + (t.lastText || ''))}</div></div>${t.needsReply ? '<span class="badge" style="margin:0">Bekliyor</span>' : ''}</div>`).join('')
+    : '<div class="empty">Henüz soru yok.</div>';
+}
+function openSupport(threadUid) {
+  closeDm();
+  dmMode = 'support'; dmSupportUid = threadUid;
+  const mine = threadUid === me.uid;
+  const t = supportThreads.find(x => x.id === threadUid);
+  const title = mine ? 'Vızz Destek' : ((t && t.username) || 'Kullanıcı');
+  $('dmTitle').innerHTML = esc(title) + (mine ? ' <span class="bot">BOT</span>' : '');
+  $('dmAvatar').innerHTML = mine ? '<div class="avatar" style="background:var(--grad);font-size:20px">🤖</div>' : avatar(title, threadUid);
+  $('dmChat').dataset.empty = mine ? '🤖 Merhaba! Sorunu yaz, yöneticilerimiz en kısa sürede yanıtlar.' : 'Henüz mesaj yok.';
+  show('dmView');
+  dmSub = subscribeChat(collection(db, 'support', threadUid, 'messages'), $('dmChat'), !mine, false, m => m.from === 'admin' ? { ...m, name: 'Vızz Destek' } : m);
+  if (mine && mySupport && mySupport.unreadUser) updateDoc(doc(db, 'support', me.uid), { unreadUser: false }).catch(() => {});
+}
+async function sendSupport(threadUid, input) {
+  const text = input.value.trim().slice(0, 500);
+  if (!text) return;
+  input.value = '';
+  const mine = threadUid === me.uid;
+  const ts = Date.now();
+  try {
+    await addDoc(collection(db, 'support', threadUid, 'messages'), mine
+      ? { uid: me.uid, name: me.username, text, ts, from: 'user' }
+      : { uid: me.uid, name: 'Vızz Destek', text, ts, from: 'admin' });
+  } catch (err) { input.value = text; toast(errMsg(err)); return; }
+  try {
+    if (mine) await setDoc(doc(db, 'support', threadUid), { uid: me.uid, username: me.username, lastText: text, lastTs: ts, lastFrom: 'user', needsReply: true, unreadUser: false }, { merge: true });
+    else await updateDoc(doc(db, 'support', threadUid), { lastText: text, lastTs: ts, lastFrom: 'admin', needsReply: false, unreadUser: true });
+  } catch (err) { toast(errMsg(err)); }
+}
+function openSupportEntry() {
+  if (myAdmin) { renderInbox(); show('supportInboxView'); } else openSupport(me.uid);
+}
+$('supportBot').onclick = openSupportEntry;
+$('askBtn').onclick = () => { mainTab('friends'); openSupportEntry(); };
+$('inboxList').addEventListener('click', e => { const it = e.target.closest('[data-uid]'); if (it) openSupport(it.dataset.uid); });
+$('inboxBack').onclick = () => { show('mainView'); mainTab('friends'); };
 
 /* ---------- seviye sistemi ----------
    XP = uygulamada geçirilen dakika. Seviye L için gereken toplam dakika: 7,5 × (L−1) × (L+2)
