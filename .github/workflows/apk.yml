@@ -2,7 +2,7 @@ name: Build APK
 on:
   workflow_dispatch:
   push:
-    paths: ['index.html', '.github/workflows/apk.yml']
+    paths: ['index.html', '.github/workflows/apk.yml', 'google-services.json']
 permissions:
   contents: write
 jobs:
@@ -22,6 +22,7 @@ jobs:
           mkdir app && cd app
           npm init -y
           npm i @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          if [ -f ../google-services.json ]; then npm i @capacitor/push-notifications@6; fi
           mkdir www && cp ../index.html www/index.html
           cat > capacitor.config.json <<'EOF'
           {"appId":"com.sesli.oda","appName":"Vızz","webDir":"www"}
@@ -53,7 +54,11 @@ jobs:
                 var bStart = mk('button', btnCss, '▶ Kaydı başlat');
                 var bSave = mk('button', btnCss, '💾 Son 30 sn’yi kaydet');
                 function qv() { var v = Number(window.vizzClipQ); return v >= 0 && v <= 5 ? v : 0; }
-                var fab = mk('button', 'width:52px;height:52px;border:0;border-radius:26px;background:#6c4cff;color:#fff;font-size:22px;padding:0;display:flex;align-items:center;justify-content:center;line-height:1;box-shadow:0 2px 10px rgba(0,0,0,.4)', '🎬');
+                var fab = mk('button', 'width:52px;height:52px;border:0;border-radius:26px;background:#fff;padding:0;display:flex;align-items:center;justify-content:center;line-height:1;box-shadow:0 0 0 3px #6c4cff,0 2px 10px rgba(0,0,0,.4)', '');
+                var fabImg = document.createElement('img');
+                fabImg.src = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGgAAABoCAYAAAAdHLWhAAADhElEQVR42u2dvW4UMRSFxzMbUvAUVJFARAgpEg8ADwENHURCQPgpkQAhGqqkg4IGCQHvkI4GUSACKMlug1jxChTL7ti06ztaX248u8psvtNZcSYTH997dHxtjwvFXpHC+sbrMN32dV20iR9fbrgCzETJEEAQgKDlRU/rMBlP4nYdGDUiCEAQBIE24M5v3Ak5mvPozU7y58+v343aQTyuV+XZoP2vNx0RBCAIQFA3fZBcW2vb5wTlcfgqIgiCAASdXB907uKtSAT+jn3U4fLT7eQDLp1J25BPP/M0ZvfJvaSoOaMLqkrXKR9FBJHiAAQtsw8yM1oZRa6K54AL6TkRnLf5rMLlGTEiCEAQBIHOaNCiceVZXG9yRVqjvNi2t/t4K2rLtb+19ZdZItX/tumIIFIcgCCwnBrU9DXaK09sjzMqkHNEEIAgCAInVoM0jRBrf1o9S2L0J/ZZH1/cT2rW2QuvTCpWinqUdj6KCCLFAQhCgzqkQaLe5Mq4rdWbVk/b/p51X1+PCCLFAQgCR9ag0OC02zX/3/0yOWfXru3YxsfHa4GD9w+SmiV9lPRJRBApDkAQGjTlKxp7Ajp+RFRKqIvnbCnW9kLwxgFzJh91Cg0ixQEIQoMSOTv+lc9DbQ/AYjVKrrUN94PQlGqur1dWK7GPurpt8klEECkOQBAadHRNsp7vydUY1YaoB5psc1TamnkfPyKCSHEAgtCgxUHuKfh1UBs1RWqGNge9ac5qmuPrcdTuv9sigkhxAILAnDTIfK+BsX9j7aywaoqmMWWyv7xPT66l6f9wWrS0O1uJIFIcgCA0aLaGyH1lMuVml1vcYudcPR5F7cGHhzYjpA14ZbuvjggixQEIQoOmUnCd9hX62pcGn9Y09Xo44WMmo0yjl+djGhFROiKIFAcgCPynBg1FPaZaWTVy7LPmhPVunCAujGvbx8j3mfe920QQKQ5AED4olcKt++CM9SN5CWlRK/1t9RrniCAAQRAEuqJB84aUhMPMfWVSNK31GCIIQBAEgWPkg4QvkfvWpE9q+hjl+UZNUX2MI4IABEEQOKZQv6OqJXl5D4A8v3P49narPkZi8H3TEUEAggAEddMHSR/T83HOr0VbfrdU1l/UeoyyNrZ0RoYIgiAAQWBmgg/FXrKDvNfZ+q0CDcvuY4ggCAIQBGb7ILXDStylLGtGjQgCEARBoA38A9EKETs7zJexAAAAAElFTkSuQmCC';
+                fabImg.style.cssText = 'width:26px;height:26px;margin-left:2px;image-rendering:pixelated;pointer-events:none';
+                fab.appendChild(fabImg);
                 function errText(e, d) { return (e && (e.message || e.errorMessage || (typeof e === 'string' && e))) || d; }
                 function refresh() {
                   bStart.textContent = on ? '⏹ Kaydı durdur' : '▶ Kaydı başlat';
@@ -61,7 +66,8 @@ jobs:
                   bSave.textContent = '💾 Son ' + secs() + ' sn’yi kaydet';
                   bSave.style.opacity = on ? 1 : 0.4;
                   msg.textContent = on ? 'Kayıt açık. Oyundayken bildirimden de kaydedebilirsin.' : 'Klip kaydı kapalı';
-                  fab.style.background = on ? '#d93a3a' : '#6c4cff';
+                  fab.style.background = on ? '#ffe1e6' : '#ffffff';
+                  fab.style.boxShadow = '0 0 0 3px ' + (on ? '#ff4d6d' : '#6c4cff') + ',0 2px 10px rgba(0,0,0,.4)';
                 }
                 bStart.onclick = function () {
                   if (on) { call('stop').then(function () { on = false; refresh(); }).catch(function (e) { msg.textContent = errText(e, 'Durdurulamadı'); }); return; }
@@ -103,6 +109,7 @@ jobs:
           open(p, 'w', encoding='utf-8').write(s)
           PY
           npx cap add android
+          if [ -f ../google-services.json ]; then cp ../google-services.json android/app/google-services.json; fi
           cat > make_icon.js <<'JS'
           const sharp = require('sharp');
           const fs = require('fs');
@@ -739,6 +746,8 @@ jobs:
           sed -i 's#<application#<application android:largeHeap="true"#' $M
           sed -i 's#</application>#<service android:name=".ClipService" android:exported="false" android:foregroundServiceType="mediaProjection|microphone"/></application>#' $M
           sed -i 's#</manifest>#<uses-permission android:name="android.permission.RECORD_AUDIO"/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/><uses-permission android:name="android.permission.POST_NOTIFICATIONS"/></manifest>#' $M
+          sed -i 's#</application>#<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="messages"/></application>#' $M
+          grep -q POST_NOTIFICATIONS $M || sed -i 's#</manifest>#<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/></manifest>#' $M
           npx cap sync android
       - name: APK derle
         run: cd app/android && chmod +x gradlew && ./gradlew assembleDebug
