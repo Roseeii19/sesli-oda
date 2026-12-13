@@ -81,7 +81,9 @@ button.small{padding:8px 12px;font-size:14px}
 .bottomnav{position:fixed;left:0;right:0;bottom:0;z-index:50;display:flex;max-width:560px;width:100%;margin:0 auto;background:var(--panel);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -4px 16px rgba(108,76,255,.12)}
 .bottomnav.kb{display:none}
 .bottomnav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;background:transparent;color:var(--muted);box-shadow:none;padding:6px 2px;font-size:12px;font-weight:600;position:relative;border-radius:12px}
-.bottomnav button .ic{font-size:21px;line-height:1}
+.bottomnav button .ic{height:30px;display:flex;align-items:center;justify-content:center;line-height:1}
+.bottomnav button .ic img{width:auto;image-rendering:pixelated;opacity:.82;transition:transform .15s,opacity .15s}
+.bottomnav button.active .ic img{opacity:1;transform:scale(1.12)}
 .bottomnav button.active{color:var(--accent);background:var(--panel2)}
 .bottomnav .badge{position:absolute;top:0;right:18%;margin:0}
 .opt{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);color:var(--text);font-size:15px;margin:0}
@@ -203,10 +205,10 @@ input[type=range]{padding:0;border:0;background:transparent;accent-color:var(--a
     </div>
 
     <nav class="bottomnav" id="bottomNav">
-      <button id="tabRooms" class="active"><span class="ic">🎙️</span>Odalar</button>
-      <button id="tabFriends"><span class="ic">👥</span>Arkadaşlar<span id="reqBadge" class="badge hidden"></span></button>
-      <button id="tabTasks"><span class="ic">⭐</span>Seviye</button>
-      <button id="tabSettings"><span class="ic">⚙️</span>Ayarlar</button>
+      <button id="tabRooms" class="active"><span class="ic"><img alt="" style="height:30px" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACYAAABQCAYAAAB1RgdyAAADhUlEQVR42u1aQU8TQRR+s3rWX2DgYEH00haD0cQD4KEFihfAA8Zo1HAzxltbyoqA/gaNUWPiAfRiWwoH8ejBGPGGRk8evAv02I6HeW9xXne6Cyams+xLmnans7Odr9/73jezK36dkPB3XDo+rjccMGgQYTjm/TZ+l7WvHOjQOEofho/lJADAjenbvh0TPd1qxjgvyXDlyEj8NDJ2Suu3Xt3yxWR4Tl1/Y7siOhox0XdmTCF1tT1SFAV3FgAAHs0vaghR+8P7CxqEhTnVvvn5jTZOKj2hxllY0qDOzxUt4Vhwlqkppc5e8P2etwuELIntxK3MWJ/WLoms+CaQxPYiJli6TeayGoIU1L7X3AQAgKnxUb0Z4/mTewAAUKt+1a9jjY55M3n11Jc7UrYvCF8+fVBZ6WWrgmClvKpxh45bznuwaCliN6/NKIY0GgAA0NPbHWqgK5eRS02JWSm1dorMaK9eCVZHfSuJPYg9e/lYyyKTbvHYJK6Q8uOcl99yjtX8z5tfsBSx69O3tGPiWFBWmnVsROMcKT9FrcrPi7qOEXc4x5qoY68Zp5bLawYdWzpkOkZcIh1zSMewVpI/M+uYtFzHKPoHLgIAQKPZCFUrl5iOrVR0jh0CHUPPLwNWkCYdm8yNaP2ybNXk6RjEfszkx2qxH4v9WOzHYj8W+7HYj8V+7FD7MW8PFjkgBVFG376eQt9FXJEGfcvmmB+rZOzSMWenXoedej2woxTqVXRLUHRLOEWptgKFgLw7C3ncuVb6pl4FtwQFtwRCSBBiD5ZUegJS6QlwhAOOcCx2sKYQLW5D+FYIthSAZP953/GSvD9WENnpiAm6+zZwZEgCANyZuevb8WRPF8NJhLqA6Z6St1uNxwW3BAB7d+E6HzEKQo7H4FBWqwDJ3tP/dGHuYuy7X0nxsfFehEGQOMe5ExTr1W9axaD7k9HTsaCoVbb0GsqzMte3v5IUOcQcRGYNOfPj+88AbhGCjt2IteiYKXh27lfXXqBumZ6ziB7HSN8IuaA1QGvNDIdUdBCjJ1kGz+nc8taT9BQA7lnwPYoEVgr+REp0ERNCtCcPQtYM4JhxHFsQi39Y/MM6Jiu3d3dD7frEf2X8ww7qx7gvO6gfexdZd0FuouXBV9xKM2VnItHF/hO9VnrjsuBuw769C84h8l2hrWrLldqfli8VNeTs3+35X0Fri45F7A9gTOwmuJl7tgAAAABJRU5ErkJggg=="></span>Odalar</button>
+      <button id="tabFriends"><span class="ic"><img alt="" style="height:24px" src="data:image/png;base64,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"></span>Arkadaşlar<span id="reqBadge" class="badge hidden"></span></button>
+      <button id="tabTasks"><span class="ic"><img alt="" style="height:26px" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABaCAYAAABHeVPzAAAEkUlEQVR42u2du08VQRjF7+xyL/JSNITCQkENhYII0UpIDEYj2tiopf+Aj1hYWpjYWRgNia12PmrAmEiDlvJQJCHxATRGgwoERLjsrt3M2WTG3eHuvSzec6oPsrt3dme/X858szsrgkyQ2Qrqbjtt1dDh9y/FVjgvJ0OxA8pZIs0I6mpV2Al8T/5/8MG4dvvea+3qxBxXxq8n0osjZgA7gAhKVYN6Os7IBuXXffn/p7cnZdx44pGM/4xdkPHifI2ML91qkXE2l5Px0OgLwQyg2AFpUUXaGrSW94GP6zKua9CjMhCKKNvrlyOPyQyg2AF0Qf8YcCF2Bh5Oybiq9bGMVyYuq529JT2avKyMz10/LOPhD0N0QRQ7gC4ohAuo84g4gPBWotnq+swAih1AFxRHxw+elI3AUnN15xOt8xHgfOK0PuSIbnQqR5SCWTNmADuALihdTMxVRjofW2iiI/I9jxlAsQPKB0E4w2XS4F3lfKpa9c4nk/E2pW3FnkFjBhBBRJBWto8CGgdBeYih5uO4rpXzKYQDvqfuM0eo01pdzUfuW8h1iDPQYwYQQeUt0dV2Spti/fdGNnxQrOHYCp1PTW11yS7E0s9fiR8TZ+ICoWiPJXdmABFEFwR2QU2IY/2kqv1ZNDrGLxoGUHrV1OnxEsJOCYvFtbt2Jn7M/vvv9DiCy84MIIKIICtnEstawYxV9Y5GO6Rs1hxVUr8bMAOIIMoCQViv6D7Uo08gw+N/IlD9V13fkN6zhLP6PT9X1J/yfVfrfPxAcCBGBFERLshRf569ckQ7oHDcvB47IhlEmLS88CMht+MV2fq4Wuxg+R2xzwwggspbxkcTQ6+Lrq1F48g04IqFl2+wq9jomGbzTJbhZRBEuml2jBlABBFBkRuFJqahZI04EoCjGsDR8sL3//LCFYIdZgARRFkhyBZH6I6C1J1w9D0XCF9r4wIvlwh2mAFEELVhBBXijmzdRTE0O96kfitUIlan0tTxSZ2WobxcCHaYAUQQlQiCUMYFN/reWrmRLyMHwH9EZ7ZAlxJre8M24HyaOz7KuPdqB7gjhZ2kVmJkBhBB5a2SvqaKDmcG3UgICw7gIhZFLbe3vUUrMsUcVTIDiCAiKHHhQqnodkLYCdwtcYGyFar9xVh9kRlABHEgtuGdTRP3A31j4Ew8GGS1gKOI0/e+4V7xM1rrExRwPxkGYrgwLD4rhc/8vJl8xVoQEUSV3gWF1nkOcS1IpI+xRIyLdWC5GDU9ul8/uLNEE5agHcdjBhBBVDoRZFpwFVN4Zqw5sr+F0Ke5aWYKY9Se9ml1THjNdmZkX/QAEDCFs2Z4TGYAEUSlCkGF9DFiJw5q8BthcYQLwCJGZmPUo0pZp2IGEEFEUFFlcjimgY/p1c7QXePqEYGLsiKycJkyfGYJcUQEEUHUf4MgXHtn77GvKrXXVmW8tLhNxudvHpVxNhd9fNNiqnEWYkU0Pb8zpd1m7vNubTuZAUQQlbhJKWRGzPTB5TiqrMxGIqUYwjaHnI9l+5P6YDQzgAgighI5kO0ay2n4gE4a2s8MIILKW38B0mmzlviaGdUAAAAASUVORK5CYII="></span>Seviye</button>
+      <button id="tabSettings"><span class="ic"><img alt="" style="height:28px" src="data:image/png;base64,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"></span>Ayarlar</button>
     </nav>
   </section>
 
@@ -532,6 +534,7 @@ function enterApp(uid, username) {
     }, () => {}));
   }
   show('mainView');
+  initPush();
 }
 
 async function cleanupAll() {
@@ -542,7 +545,7 @@ async function cleanupAll() {
   mySupport = null; supportThreads = []; friendships = []; rooms = []; me = null; myXp = 0; pendingXp = 0; xpReady = false; myAdmin = false;
 }
 
-$('logoutBtn').onclick = async () => { await leaveVoice(); closeRoom(); await flushXp(); signOut(auth); };
+$('logoutBtn').onclick = async () => { await leaveVoice(); closeRoom(); await flushXp(); await removePushToken(); signOut(auth); };
 
 /* ---------- profil ---------- */
 let draft = null;
@@ -903,16 +906,16 @@ function subscribeChat(col, el, showName, silent, map) {
     renderChat(el, s.docs.map(d => d.data()).reverse().map(map || (m => m)), showName);
   }, err => { if (!silent) toast(errMsg(err)); });
 }
-async function sendChat(col, input) {
+async function sendChat(col, input, push) {
   const text = input.value.trim().slice(0, 500);
   if (!text) return;
   input.value = '';
-  try { await addDoc(col, { uid: me.uid, name: me.username, text, ts: Date.now() }); }
+  try { await addDoc(col, { uid: me.uid, name: me.username, text, ts: Date.now() }); if (push) notifyPush(push); }
   catch (err) { input.value = text; toast(errMsg(err)); }
 }
 $('roomChatForm').onsubmit = e => {
   e.preventDefault();
-  if (currentRoom) sendChat(collection(db, 'rooms', currentRoom.id, 'messages'), $('roomChatInput'));
+  if (currentRoom) sendChat(collection(db, 'rooms', currentRoom.id, 'messages'), $('roomChatInput'), { type: 'room', roomId: currentRoom.id });
 };
 
 let dmSub = null, dmFid = null;
@@ -938,8 +941,66 @@ $('dmBack').onclick = () => {
 $('dmForm').onsubmit = e => {
   e.preventDefault();
   if (dmMode === 'support' && dmSupportUid) sendSupport(dmSupportUid, $('dmInput'));
-  else if (dmFid) sendChat(collection(db, 'friendships', dmFid, 'messages'), $('dmInput'));
+  else if (dmFid) sendChat(collection(db, 'friendships', dmFid, 'messages'), $('dmInput'), { type: 'dm', fid: dmFid });
 };
+
+/* ---------- bildirimler (Android uygulaması, Firebase Cloud Messaging) ---------- */
+const PUSH_URL = ''; // Cloudflare Worker adresi (örn. https://vizz-push.KULLANICI.workers.dev). Boşsa sunucu bildirimi kapalıdır
+let pushToken = null, pushReady = false, pendingPush = null;
+async function notifyPush(body) {
+  if (!PUSH_URL || !auth.currentUser) return;
+  try {
+    const idToken = await auth.currentUser.getIdToken();
+    fetch(PUSH_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + idToken }, body: JSON.stringify(body), keepalive: true }).catch(() => {});
+  } catch {}
+}
+function pushPlugin() {
+  const C = window.Capacitor;
+  return (IS_APP && C && C.Plugins && C.Plugins.PushNotifications) || null;
+}
+async function savePushToken() {
+  if (!pushToken || !me) return;
+  try { await setDoc(doc(db, 'users', me.uid, 'devices', pushToken), { token: pushToken, platform: 'android', ts: Date.now() }); } catch {}
+}
+async function removePushToken() {
+  if (!pushToken || !me) return;
+  try { await deleteDoc(doc(db, 'users', me.uid, 'devices', pushToken)); } catch {}
+}
+async function initPush() {
+  const P = pushPlugin();
+  if (!P || !me) return;
+  try {
+    if (!pushReady) {
+      pushReady = true;
+      await P.addListener('registration', t => { pushToken = t.value; savePushToken(); });
+      await P.addListener('registrationError', () => {});
+      await P.addListener('pushNotificationActionPerformed', a => routePush(a && a.notification && a.notification.data));
+      try { await P.createChannel({ id: 'messages', name: 'Mesajlar', description: 'Yeni mesaj bildirimleri', importance: 4, visibility: 1, vibration: true }); } catch {}
+    }
+    let perm = await P.checkPermissions();
+    if (perm.receive === 'prompt' || perm.receive === 'prompt-with-rationale') perm = await P.requestPermissions();
+    if (perm.receive === 'granted') { await P.register(); await savePushToken(); }
+  } catch {}
+}
+/* bildirime dokununca ilgili sohbeti aç (uygulama kapalıyken açıldıysa veriler yüklenene kadar bekle) */
+function routePush(data) { if (!data) return; pendingPush = data; tryPush(0); }
+function tryPush(n) {
+  const d = pendingPush;
+  if (!d) return;
+  const later = () => { if (n < 24) setTimeout(() => tryPush(n + 1), 500); else pendingPush = null; };
+  if (!me) return later();
+  if (d.type === 'dm') {
+    if (!friendships.some(f => f.id === d.fid && f.status === 'accepted')) return later();
+    pendingPush = null; mainTab('friends'); openDm(d.fid);
+  } else if (d.type === 'room') {
+    if (!rooms.some(r => r.id === d.roomId)) return later();
+    pendingPush = null; openRoom(d.roomId);
+  } else if (d.type === 'support') {
+    if (myAdmin && d.uid && !supportThreads.some(t => t.id === d.uid) && n < 10) return later();
+    pendingPush = null; mainTab('friends');
+    if (myAdmin && d.uid && d.uid !== me.uid) openSupport(d.uid); else openSupportEntry();
+  } else pendingPush = null;
+}
 
 /* ---------- destek botu (kullanıcı sorar, admin yanıtlar) ---------- */
 function supportBadgeCount() {
@@ -982,6 +1043,7 @@ async function sendSupport(threadUid, input) {
       ? { uid: me.uid, name: me.username, text, ts, from: 'user' }
       : { uid: me.uid, name: 'Vızz Destek', text, ts, from: 'admin' });
   } catch (err) { input.value = text; toast(errMsg(err)); return; }
+  notifyPush({ type: 'support', uid: threadUid });
   try {
     if (mine) await setDoc(doc(db, 'support', threadUid), { uid: me.uid, username: me.username, lastText: text, lastTs: ts, lastFrom: 'user', needsReply: true, unreadUser: false }, { merge: true });
     else await updateDoc(doc(db, 'support', threadUid), { lastText: text, lastTs: ts, lastFrom: 'admin', needsReply: false, unreadUser: true });
