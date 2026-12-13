@@ -52,6 +52,7 @@ jobs:
                 var msg = mk('div', 'opacity:.85', 'Klip kaydı kapalı');
                 var bStart = mk('button', btnCss, '▶ Kaydı başlat');
                 var bSave = mk('button', btnCss, '💾 Son 30 sn’yi kaydet');
+                function qv() { var v = Number(window.vizzClipQ); return v >= 0 && v <= 2 ? v : 0; }
                 var fab = mk('button', 'width:52px;height:52px;border:0;border-radius:26px;background:#6c4cff;color:#fff;font-size:22px;box-shadow:0 2px 10px rgba(0,0,0,.4)', '🎬');
                 function errText(e, d) { return (e && (e.message || e.errorMessage || (typeof e === 'string' && e))) || d; }
                 function refresh() {
@@ -65,7 +66,7 @@ jobs:
                 bStart.onclick = function () {
                   if (on) { call('stop').then(function () { on = false; refresh(); }).catch(function (e) { msg.textContent = errText(e, 'Durdurulamadı'); }); return; }
                   msg.textContent = 'İzin isteniyor…';
-                  call('start', { seconds: secs() }).then(function () { on = true; sentSecs = secs(); refresh(); }).catch(function (e) { msg.textContent = errText(e, 'Başlatılamadı'); });
+                  call('start', { seconds: secs(), quality: qv() }).then(function () { on = true; sentSecs = secs(); refresh(); }).catch(function (e) { msg.textContent = errText(e, 'Başlatılamadı'); });
                 };
                 bSave.onclick = function () {
                   msg.textContent = 'Kaydediliyor…';
@@ -194,6 +195,7 @@ jobs:
               i.putExtra("code", result.getResultCode());
               i.putExtra("data", result.getData());
               i.putExtra("seconds", call.getInt("seconds", 30));
+              i.putExtra("quality", call.getInt("quality", 0));
               ContextCompat.startForegroundService(getContext(), i);
               call.resolve();
             }
@@ -348,6 +350,7 @@ jobs:
                 }
                 startForeground(1, buildNotification(), type);
                 if (running) return;
+                tierIdx = Math.max(0, Math.min(TIERS.length - 1, intent.getIntExtra("quality", 0)));
                 int code = intent.getIntExtra("code", 0);
                 Intent data = intent.getParcelableExtra("data");
                 MediaProjectionManager pm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
@@ -390,7 +393,7 @@ jobs:
                 .build();
             }
 
-            private static final int[][] TIERS = { { 1920, 12_000_000, 60 }, { 1920, 9_000_000, 30 }, { 1280, 6_000_000, 30 } };
+            private static final int[][] TIERS = { { 1280, 4_000_000, 30 }, { 1920, 8_000_000, 30 }, { 1920, 12_000_000, 60 } };
             private int tierIdx = 0;
 
             private void startVideo() throws Exception {
@@ -400,7 +403,7 @@ jobs:
               Surface surf = null;
               int w = 0, h = 0;
               Exception last = null;
-              for (int t = tierIdx; t < TIERS.length; t++) {
+              for (int t = tierIdx; t >= 0; t--) {
                 float s = Math.min(1f, (float) TIERS[t][0] / Math.max(dm.widthPixels, dm.heightPixels));
                 w = Math.max(16, ((int) (dm.widthPixels * s)) / 16 * 16);
                 h = Math.max(16, ((int) (dm.heightPixels * s)) / 16 * 16);
@@ -409,6 +412,7 @@ jobs:
                 f.setInteger(MediaFormat.KEY_BIT_RATE, TIERS[t][1]);
                 f.setInteger(MediaFormat.KEY_FRAME_RATE, TIERS[t][2]);
                 f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
+                f.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, (float) TIERS[t][2]);
                 f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L);
                 try {
                   c = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
